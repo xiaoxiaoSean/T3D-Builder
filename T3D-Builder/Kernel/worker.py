@@ -745,8 +745,8 @@ class Session:
             if shape is None: raise ModelError('INVALID_REFERENCE','Select native geometry.')
             return geometry_validation.inspect(shape,a['bodyId'],a.get('checks'))
         if op=='model_consistency':
-            reject_precision_fields(a)
-            return model_consistency(self.data,self.built)
+            reject_precision_fields({key:value for key,value in a.items() if key!='minWallMm'})
+            return model_consistency(self.data,self.built,a.get('minWallMm'))
         if op=='query_ray':
             return ray_query.query(a,self.built)
         if op=='query_topology':

@@ -51,6 +51,35 @@ class ModelConsistency(unittest.TestCase):
         self.assertEqual(result['checks']['danglingSheets']['state'], 'passed')
         self.assertEqual(result['checks']['danglingSheets']['surfaceIds'], [])
 
+    def test_thin_wall_detection_requires_an_exact_threshold(self):
+        plate = {'primitives': [{'type': 'box', 'min': (Q(0), Q(0), Q(0)),
+                                 'max': (Q(10), Q(10), Q(1, 2))}]}
+        built = {'active': {'plate': plate}}
+        unsupported = geometry_validation.model_consistency({'features': []}, built)
+        self.assertEqual(unsupported['checks']['thinWall']['state'], 'unsupported')
+        found = geometry_validation.model_consistency({'features': []}, built, '1')
+        self.assertEqual(found['checks']['thinWall']['state'], 'failed')
+        self.assertEqual(len(found['checks']['thinWall']['walls']), 1)
+        wall = found['checks']['thinWall']['walls'][0]
+        self.assertEqual(wall['bodyId'], 'plate')
+        self.assertEqual(wall['separationMm'], Q(1, 2))
+        self.assertEqual(wall['thresholdMm'], Q(1))
+        thick = {'active': {'thick': {'primitives': [{'type': 'box', 'min': (Q(0), Q(0), Q(0)),
+                                                     'max': (Q(10), Q(10), Q(5))}]}}}
+        clean = geometry_validation.model_consistency({'features': []}, thick, '1')
+        self.assertEqual(clean['checks']['thinWall']['state'], 'passed')
+
+    def test_thin_wall_marks_curved_bodies_unverified(self):
+        curved = {'primitives': [{'type': 'ellipsoid', 'center': (Q(0), Q(0), Q(0)),
+                                  'radii': (Q(1), Q(2), Q(3)),
+                                  'frame': {'origin': (Q(0), Q(0), Q(0)),
+                                            'xAxis': (Q(1), Q(0), Q(0)),
+                                            'yAxis': (Q(0), Q(1), Q(0)),
+                                            'normal': (Q(0), Q(0), Q(1))}}]}
+        result = geometry_validation.model_consistency({'features': []}, {'active': {'curved': curved}}, '1')
+        self.assertEqual(result['checks']['thinWall']['state'], 'unverified')
+        self.assertEqual(result['checks']['thinWall']['unverifiedBodies'], ['curved'])
+
     def test_clean_model_is_passed_or_unverified_only_by_unsupported_checks(self):
         built = {'active': {'a': box()}}
         result = geometry_validation.model_consistency({'features': []}, built)

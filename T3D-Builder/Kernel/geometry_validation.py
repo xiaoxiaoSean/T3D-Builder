@@ -7,7 +7,109 @@ import json
 import geometry
 import native_topology
 import prism
-from sketch import Q, ModelError, add, sub, dot, cross, json_exact
+from sketch import Q, ModelError, add, sub, dot, cross, json_exact, number
+
+
+def _exact_point(value):
+    if isinstance(value, (int, Q)):
+        return tuple(Q(component) for component in value)
+    raise ModelError('INVALID_SOLID', 'Thin-wall analysis needs exact rational coordinates.')
+
+
+def _sqrt_rational(value):
+    value = Q(value)
+    if value < 0:
+        return None
+    numerator, denominator = value.numerator, value.denominator
+    top, bottom = isqrt(numerator), isqrt(denominator)
+    return Q(top, bottom) if top * top == numerator and bottom * bottom == denominator else None
+
+
+def _face_planes(shape):
+    """Convex planar faces with exact outward planes, or None when unavailable."""
+    import polyhedron
+    faces = []
+    for part in shape.get('primitives', []):
+        if not isinstance(part, dict) or part.get('type') not in ('box', 'polyhedron', 'prism'):
+            return None
+        try:
+            cells = polyhedron.from_primitive(part)
+        except ModelError:
+            return None
+        for cell in cells:
+            for points in cell['faces']:
+                face = [_exact_point(point) for point in points]
+                if len(face) < 3 or len(set(face)) != len(face):
+                    return None
+                normal = cross(sub(face[1], face[0]), sub(face[2], face[0]))
+                if normal == (0, 0, 0):
+                    return None
+                offset = dot(normal, face[0])
+                if any(dot(normal, point) != offset for point in face):
+                    return None
+                for index in range(len(face)):
+                    edge = sub(face[(index + 1) % len(face)], face[index])
+                    following = sub(face[(index + 2) % len(face)], face[(index + 1) % len(face)])
+                    if dot(cross(edge, following), normal) < 0:
+                        return None
+                faces.append({'points': face, 'normal': normal, 'offset': offset})
+    return faces
+
+
+def _overlap_2d(first, second):
+    """Exact separating-axis overlap test for two convex projected polygons."""
+    def axes(points):
+        result = []
+        for index in range(len(points)):
+            edge = sub(points[(index + 1) % len(points)], points[index])
+            result.append((-edge[1], edge[0]))
+        return result
+    for axis in axes(first) + axes(second):
+        if axis == (0, 0):
+            continue
+        first_values = [point[0] * axis[0] + point[1] * axis[1] for point in first]
+        second_values = [point[0] * axis[0] + point[1] * axis[1] for point in second]
+        if max(first_values) < min(second_values) or max(second_values) < min(first_values):
+            return False
+    return True
+
+
+def _thin_walls(shape, threshold):
+    """Exact opposite-face pairs closer than ``threshold`` with overlapping projections."""
+    faces = _face_planes(shape)
+    if faces is None:
+        return None
+    walls = []
+    for first_index in range(len(faces)):
+        for second_index in range(first_index + 1, len(faces)):
+            first, second = faces[first_index], faces[second_index]
+            if cross(first['normal'], second['normal']) != (0, 0, 0):
+                continue
+            if dot(first['normal'], second['normal']) >= 0:
+                continue
+            gap_squared = (first['offset'] - second['offset']) ** 2
+            if gap_squared == 0:
+                continue
+            norm_squared = dot(first['normal'], first['normal'])
+            if gap_squared >= threshold * threshold * norm_squared:
+                continue
+            normal = first['normal']
+            drop = max((abs(value), index) for index, value in enumerate(normal) if value != 0)[1]
+            drop_coordinates = lambda points: [tuple(point[axis] for axis in range(3) if axis != drop) for point in points]
+            if not _overlap_2d(drop_coordinates(first['points']), drop_coordinates(second['points'])):
+                continue
+            def center(face):
+                return tuple(sum(point[axis] for point in face['points']) / len(face['points']) for axis in range(3))
+            separation = _sqrt_rational(gap_squared / norm_squared)
+            wall = {'firstFaceIndex': first_index, 'secondFaceIndex': second_index,
+                    'firstFaceCenter': center(first), 'secondFaceCenter': center(second),
+                    'normalSquared': norm_squared, 'separationSquared': gap_squared,
+                    'thresholdMm': threshold, 'separationExact': separation is not None,
+                    'proof': 'opposite parallel convex faces with overlapping projections and exact gap comparison'}
+            if separation is not None:
+                wall['separationMm'] = separation
+            walls.append(wall)
+    return walls
 
 
 def _plane(points):
@@ -498,14 +600,16 @@ def _fingerprint(shape):
     return hashlib.sha256(canonical).hexdigest()
 
 
-def model_consistency(doc, built):
+def model_consistency(doc, built, minWallMm=None):
     """Scan all active geometry for P2 model-consistency findings.
 
     Detects duplicate bodies (identical exact shape), zero-volume solids,
-    unfilled or open shells and surface patches that no other feature references
-    (dangling-sheet candidates). Thin walls, self-intersections and undercuts
-    need a general geometric analysis and stay explicitly unsupported. The scan
-    never uses display tessellation for a decision.
+    unfilled or open shells, surface patches that no other feature references
+    (dangling-sheet candidates) and, when an exact ``minWallMm`` threshold is
+    supplied, thin walls between opposite parallel convex faces of planar solids
+    (box/polyhedron/prism cells). Self-intersections and undercuts need a general
+    geometric analysis and stay explicitly unsupported. The scan never uses
+    display tessellation for a decision.
     """
     active = built['active']
     groups = {}
@@ -538,6 +642,24 @@ def model_consistency(doc, built):
                 zero_volume.append({'bodyId': ident, 'volumeMm3': volume})
     duplicates = [{'bodyIds': ids, 'sha256': digest}
                   for digest, ids in groups.items() if len(ids) > 1]
+    thin_walls = []
+    thin_unverified = []
+    thin_threshold = None
+    if minWallMm is not None:
+        thin_threshold = number(minWallMm, {})
+        if thin_threshold <= 0:
+            raise ModelError('INVALID_PARAMETER', 'minWallMm must be positive.', path='minWallMm')
+        for ident, shape in active.items():
+            kinds = {part['type'] for part in shape['primitives']}
+            if kinds & {'surface_shell', 'exact_surface'} or any(
+                    part['type'] not in ('box', 'polyhedron', 'prism') for part in shape['primitives']):
+                thin_unverified.append(ident)
+                continue
+            walls = _thin_walls(shape, thin_threshold)
+            if walls is None:
+                thin_unverified.append(ident)
+                continue
+            thin_walls.extend({'bodyId': ident, **wall} for wall in walls)
     referenced = set()
     for feature in doc['features']:
         referenced.update(_strings(feature.get('spec', {})))
@@ -550,7 +672,17 @@ def model_consistency(doc, built):
         'openShells': {'state': 'failed' if open_shells else 'passed', 'shells': open_shells},
         'danglingSheets': {'state': 'candidates' if dangling else 'passed',
                            'surfaceIds': dangling, 'referencedSurfaceCount': len(surfaces) - len(dangling)},
-        'thinWall': {'state': 'unsupported', 'message': 'Thin-wall analysis needs a general exact offset/clearance solver.'},
+        'thinWall': ({'state': 'failed', 'walls': thin_walls, 'thresholdMm': thin_threshold,
+                      'unverifiedBodies': thin_unverified}
+                     if thin_walls else
+                     {'state': 'unverified', 'walls': [], 'thresholdMm': thin_threshold,
+                      'unverifiedBodies': thin_unverified,
+                      'message': 'Thin-wall analysis currently covers convex-faced planar solids; other bodies are unverified.'}
+                     if thin_unverified else
+                     {'state': 'unsupported',
+                      'message': 'Pass an exact positive minWallMm to enable thin-wall analysis on planar solids.'}
+                     if minWallMm is None else
+                     {'state': 'passed', 'walls': [], 'thresholdMm': thin_threshold}),
         'selfIntersection': {'state': 'unsupported', 'message': 'General cross-face self-intersection requires curved B-rep intersection.'},
         'undercut': {'state': 'unsupported', 'message': 'Undercut detection requires directional visibility analysis.'},
     }

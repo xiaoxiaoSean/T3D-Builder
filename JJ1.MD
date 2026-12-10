@@ -500,6 +500,7 @@
 - 刚体放置箱体的精确倒圆/倒角（B-P0 增量）：`modify_box_edge` 与 `chamfer` 分支识别行列式 +1 的 affine box，通过世界拓扑把选中边键映射回局部箱体边（双向方向匹配），在局部坐标执行既有精确倒圆/倒角后重套用同一精确仿射放置；镜像/缩放放置、非局部 Z 边与其他变换平面体仍显式报错。新增 `tests/test_affine_fillet.py`。
 - 写入取消与保存原子性（I-P1 增量）：宿主把 MCP 取消令牌传入内核调用；在提交被确认前取消会回收内核工作进程，下一次请求从上次提交检查点恢复，不会产生半提交版本（已完成提交仍原子或幂等重放）。`Session.save` 改为临时文件 + `os.replace` 原子写入。能力文档、`get_operation_status` 描述、README 并发说明与台账同步。
 - CSG 精确质量属性（B-P0 增量）：`csg.measure` 在精确 enclosure 包围盒可证明操作数分离时，对并集按精确有理/符号相加合成体积、质心、二阶矩与惯性张量，对差集返回左操作数质量属性（`measureStatus: exact-partial`、`measureBasis` 说明依据）；重叠 CSG 仍以 `UNSUPPORTED_EXACT_OPERATION` 失败。另外相同操作数的并／交精确化简为该实体、自减与 enclosure 分离交集给出结构化 `NO_SOLID`。测量工具描述、能力清单、README 与 `tests/test_csg.py` 同步更新。
+- 薄壁一致性检测（G-P2 增量）：`check_model_consistency` 新增可选精确正数 `minWallMm`；对 box/polyhedron/prism 凸面平面实体，提取精确平面面，检测相对平行、投影重叠且按精确平方比较小于阈值的面对，报告面对索引、面心、精确/平方间隙证据；其他族标记 unverified，自交与倒扣仍显式未实现。MCP 工具签名、worker、README、能力清单与 `tests/test_consistency.py` 同步。
 
 ### 11.3 本轮静态检查
 
