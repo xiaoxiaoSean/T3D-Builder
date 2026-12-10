@@ -933,18 +933,22 @@ class Session:
                 self.write(a['path'],lambda p:self.write_bytes(p,b'mtllib '+mat_name.encode('ascii')+b'\n'+text))
                 return {'exported':True,'approximate':True,'materialFile':mat_name,**({'occurrenceIds':list(occurrences),'coordinates':coordinates} if ids is not None else {})}
             if fmt=='step':
-                if coordinates!='part':
-                    unsupported('STEP export currently supports part coordinates only. Select one body or pass coordinates=part.')
+                if coordinates not in ('part','assembly'):
+                    raise ModelError('INVALID_PARAMETER','coordinates must be part or assembly.',path='coordinates')
                 if len(picks)!=1:
                     raise ModelError('INVALID_ARGUMENT','STEP export requires exactly one native solid. Pass bodyIds or occurrenceIds with one item.',
                                      path='bodyIds',expected='one native solid body',received=len(picks))
                 pid=picks[0][1]; shape=defs[pid]
                 if 'primitives' not in shape:
                     raise ModelError('NO_SOLID','STEP export requires a native solid body, not an imported mesh.')
+                if coordinates=='assembly':
+                    if ids is None or picks[0][2] is None:
+                        unsupported('STEP assembly coordinates require exactly one occurrence selection through occurrenceIds.')
+                    shape=g.rigid_shape(shape,picks[0][2])
                 import step_exchange
                 data=step_exchange.text(shape,name=pid).encode('ascii')
                 self.write(a['path'],lambda p:self.write_bytes(p,data))
-                return {'exported':True,'format':'step','approximate':False,'units':'mm','bodyId':pid,
+                return {'exported':True,'format':'step','approximate':False,'units':'mm','bodyId':pid,'coordinates':coordinates,
                         **({'occurrenceIds':list(occurrences)} if ids is not None else {})}
             if fmt=='stl':
                 deviation=number(a.get('deviationMm','0.01'),{})

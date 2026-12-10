@@ -119,7 +119,7 @@
 | J | 脚本组合 | P2 | 已接入声明式条件和循环，一次原子提交 |
 | K | 网格导入 | P1 | STL、三角 OBJ、Core 3MF 层级几何已有；OBJ 的 MTL Kd 与 Core 3MF base-material、逐面材质、逐三角显示及 OBJ/3MF 导出已接入，纹理及 Core base-material 之外的外观待完成 |
 | K | 网格导出 | P0 | STL、OBJ/MTL、彩色 Core 3MF 与选件坐标输出已有 |
-| K | STEP 与 IGES | P1 | STEP 导出已支持单个平面或轴向实体（AP214 MANIFOLD_SOLID_BREP、mm、精确有限十进制、确定性 seam）；STEP 导入已支持文档化精确子集（平面与轴向 B-rep，精确十进制解析与显式单位，重建为可编辑原生实体；球/环面/样条/圆弧/平面孔/装配等结构化失败）；IGES 交换、一般 B-rep/装配/特征历史导入仍待完成 |
+| K | STEP 与 IGES | P1 | STEP 导出已支持单个平面或轴向实体（AP214 MANIFOLD_SOLID_BREP、mm、精确有限十进制、确定性 seam；part 坐标或单个 occurrence 的装配坐标经精确刚体变换）；STEP 导入已支持文档化精确子集（平面与轴向 B-rep，精确十进制解析与显式单位，重建为可编辑原生实体；球/环面/样条/圆弧/平面孔/装配等结构化失败）；IGES 交换、多体装配/特征历史导入仍待完成 |
 | K | 工程图 | P2 | 部分，关联限定投影截面、无舍入 DXF 与无栅格化 SVG 已有，复杂尺寸标注、表格和 MBD/PMI 待完成 |
 | K | 原生保存 | P0 | `.t3bp` 完整特征历史、另存和装配选件子集已有 |
 
@@ -194,7 +194,7 @@
 - 本轮 H 域：新增精确测量单位换算（`measure`／`inspect_geometry` 的 lengthUnit／massUnit 返回 `units` 与精确 `converted` 副本，因子均为有理数不取整）与可查询的 `precisionModel`／`measurementUnits` 声明；I 域新增不占写入门的 `get_operation_status`；G 域新增 `check_model_consistency`（重复体、零体积、开放壳、悬空片体候选；薄壁/自交/倒扣显式未核实）。
 - 本轮 B 域新增通用 CSG 回退：平面/图实体/同轴圆切除之外的闭合实体布尔生成精确 CSG 树（精确三值点分类与 enclosure 包围盒、文档化近似显示网格；闭式质量属性/拓扑/剖面/射线显式不支持）。K 域新增 STEP 导出首版（单个平面或轴向原生实体 → AP214 MANIFOLD_SOLID_BREP，mm、确定性编号、精确有限十进制、整圆 seam 与方向推导；装配/多实体/其他族明确报错），`export_model(format="step")` 已接入。E 域新增精确 `distanceMate`/`angleMate` 装配配合，`linear_pattern` 扩展到任意平面凸单元族。
 - 本轮 LIB 域：新增可插入标准件包络（HIWIN MGN12C/H 滑块、MGN12 导轨、ISO 286 h6/h7 光轴、参数化惰轮/滑轮；轴承 reference-only）与 ISO 724/68-1 公制螺纹精确数据（含 √3 符号表达、来源 URL、真实螺旋实体明确未实现），并新增 7 个 MCP 目录/螺纹工具（`list_standard_parts`、`describe_standard_part`、`insert_standard_part`、`list_standard_threads`、`get_thread_spec`、`get_thread_profile` 及接口参考保留）。
-- 本轮 K 域 STEP 导入：新增 `step_import.py` 精确子集解析与重建（平面 box/凸 polyhedron/prism、轴向 cylinder/空心 cylinder/frustum/cone；精确十进制、显式单位、严格拓扑校验、不支持项结构化失败），`import_model(format="step")` 将结果作为可编辑 `imported_solid` 原生实体嵌入项目并可参与测量/查询/布尔/装配/再导出。
+- 本轮 K 域 STEP 导入：新增 `step_import.py` 精确子集解析与重建（平面 box/凸 polyhedron/prism、轴向 cylinder/空心 cylinder/frustum/cone；精确十进制、显式单位、严格拓扑校验、不支持项结构化失败），`import_model(format="step")` 将结果作为可编辑 `imported_solid` 原生实体嵌入项目并可参与测量/查询/布尔/装配/再导出。同时 STEP 导出扩展为 part 坐标或单个 occurrence 装配坐标（新增 `geometry.rigid_shape` 精确刚体 primitive 映射；多实体/多装配仍显式失败）。
 - 审阅保留的已知保守项：合并依赖图三份文档并集导致旧依赖仍可能保守冲突；被删除／被抑制消费者的消费源保护偏保守；stale 合并把客户端自身结构错误报为 WRITE_CONFLICT；undo/redo 后旧基线记录偏保守；90 秒硬超时强杀写进程可能遗留临时文件；每次快照读对整份文档做序列化与哈希。
 - 本轮静态检查：63 个 Python 文件 AST／符号表检查、44 个内核模块跨模块符号检查、93 个 MCP 工具名与操作名核对、C# 与 Python 读写／合并白名单比对、全部 JSON 示例与 6 个 XML 文件解析、6 个 C# 源文件 Roslyn 语法树检查、空白与 `git diff --check`。除 `App.xaml` 既有行尾空格外无新增问题。
 - 未运行测试、构建、应用或模型示例；上述新增与修复仍只有静态证据。

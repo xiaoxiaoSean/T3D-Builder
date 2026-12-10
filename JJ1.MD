@@ -495,6 +495,7 @@
 - 装配配合与阵列（E-P1 增量）：`create_occurrence` 新增精确 `distanceMate`（两基准框架对齐后沿目标框架法向按精确有理距离偏移）与 `angleMate`（沿目标框架法向按精确有理四元数或有理半角旋转）；`linear_pattern` 从仅箱体扩展到任意平面凸单元族（box/polyhedron/prism）的精确并集，保留原有箱体快速路径。新增 `tests/test_assembly_mates.py`。
 - 标准件与螺纹（LIB 增量）：新增 `Kernel/catalog_parts.py`（25 个 SKU：HIWIN MGN12C/H 滑块与 MGN12 导轨精确包络、ISO 286 h6/h7 光轴、参数化惰轮/滑轮；轴承 623–626/608 为 reference-only；来源 URL/revision/retrieved 记录在条目中）与 `Kernel/threads.py`（ISO 724/68-1 公制粗牙 M1–M64 与细牙子集，直径/螺距/60° 有理，含 √3 量以精确符号节点给出；真实螺旋实体明确未实现）。worker 新增只读 op `catalog_parts_list/describe`、`catalog_threads_list/spec/profile` 与写 op `catalog_part_insert`（整批原子 add，响应附 `catalogPart` 元数据）；MCP 新增 6 个工具并更新目录/螺纹能力说明。新增 `tests/test_catalog_parts.py`。
 - STEP 导入（K-P1 增量）：新增 `Kernel/step_import.py`（3166 行）：解析 ISO 10303-21 子集（点/方向/顶点/线/圆/平面/圆柱面/圆锥面/边环/闭合壳/实体），十进制字符串精确转 Fraction（无 float）、显式单位精确换算到 mm、严格闭合与方向/非流形校验；重建平面（box/凸 polyhedron/prism）与轴向（cylinder/空心 cylinder/frustum/cone）原生实体，不支持实体/装配/混合解析体/圆弧/平面孔结构化失败。worker `import` 新增 `format="step"`：解析后嵌入为 `imported_solid` 特征（spec 以 `json_exact` 保存、build 时用 `exact_primitives` 精确还原），成为可编辑原生实体，可参与测量/查询/布尔/装配/再导出；`import_model` 描述、能力清单、README、台账已同步。新增 `tests/test_step_roundtrip.py`。
+- STEP 装配坐标导出（K-P1 增量）：新增 `geometry.rigid_shape`，按精确正交标架映射支持的平面/轴向原生 primitive（box→polyhedron、polyhedron/prism 点映射、cylinder/frustum/cone 保留半径高度并旋转 start/end 与轴框架）；`export_model(format="step")` 现在支持 part 坐标或单个 occurrence 的 assembly 坐标，多实体/多装配仍显式报错。`tests/test_step_export.py` 增加刚体变换导出断言。
 
 ### 11.3 本轮静态检查
 

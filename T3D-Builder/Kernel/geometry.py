@@ -221,6 +221,41 @@ def circular_sweep(frame, circle, points, scales):
     return affine.make({'primitives': [frustum]}, {'matrix': matrix, 'translation': translation}, {})
 
 
+def rigid_shape(shape, frame):
+    """Map supported native primitives by a rigid orthonormal placement.
+
+    Planar and axial primitives keep their exact analytic representation:
+    boxes become transformed polyhedra, polyhedra/prisms map their defining
+    points, and cylinders/frusta/cones keep radii and height while start/end and
+    axis frames rotate. Other families fail closed.
+    """
+    axes = [frame[key] for key in ('xAxis', 'yAxis', 'normal')]
+    def vector(value):
+        return tuple(sum(axes[j][i] * value[j] for j in range(3)) for i in range(3))
+    def point(value):
+        mapped = vector(value)
+        return add(mapped, frame['origin'])
+    def mapped_frame(value):
+        return {'origin': point(value['origin']),
+                **{key: vector(value[key]) for key in ('xAxis', 'yAxis', 'normal')}}
+    transformed = []
+    for part in shape['primitives']:
+        kind = part['type']
+        if kind == 'box':
+            faces = [[point(vertex) for vertex in quad] for quad, _ in exterior_box_faces([part])]
+            transformed.append(ph.make(faces))
+        elif kind == 'polyhedron':
+            transformed.append(ph.make([[point(vertex) for vertex in face] for face in part['faces']]))
+        elif kind == 'prism':
+            transformed.append({**part, 'frame': mapped_frame(part['frame'])})
+        elif kind in ('cylinder', 'frustum', 'cone'):
+            transformed.append({**part, 'start': point(part['start']), 'end': point(part['end']),
+                                **{key: vector(part[key]) for key in ('axis', 'xAxis', 'yAxis')}})
+        else:
+            unsupported(f'Rigid STEP export transformation does not support primitive {kind!r}.')
+    return {'primitives': transformed}
+
+
 def feature(kind,s,nodes,params):
     if kind=='rounded_box': return {'primitives':[rounded_box.make(s,params)]}
     def get(key,component):

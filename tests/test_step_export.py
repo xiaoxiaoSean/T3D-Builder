@@ -74,6 +74,22 @@ class StepExport(unittest.TestCase):
         self.assertIn('0.25', text)
         self.assertNotIn('0.333', text)
 
+    def test_assembly_coordinate_rigid_transform_export(self):
+        import geometry
+        frame = {'origin': (Q(10), Q(0), Q(0)),
+                 'xAxis': (Q(3, 5), Q(4, 5), Q(0)),
+                 'yAxis': (Q(-4, 5), Q(3, 5), Q(0)),
+                 'normal': (Q(0), Q(0), Q(1))}
+        placed = geometry.rigid_shape(box(), frame)
+        self.assertEqual(len(placed['primitives']), 1)
+        self.assertEqual(placed['primitives'][0]['type'], 'polyhedron')
+        text = step_exchange.text(placed, name='placed')
+        self.assertIn('MANIFOLD_SOLID_BREP', text)
+        self.assertNotEqual(text, step_exchange.text(box(), name='placed'))
+        axial = geometry.rigid_shape(cylinder(), frame)
+        self.assertEqual(axial['primitives'][0]['type'], 'cylinder')
+        self.assertEqual(axial['primitives'][0]['start'], (Q(10), Q(0), Q(0)))
+
 
 if __name__ == '__main__':
     unittest.main()
