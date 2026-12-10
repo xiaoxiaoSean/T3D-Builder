@@ -132,6 +132,10 @@ MCP 写入同时传当前 `documentId` 与 `expectedRevision`。`deferRebuild=tr
 
 `list_standard_threads` / `get_thread_spec` / `get_thread_profile` 返回 ISO 724 / ISO 68-1 公制螺纹精确数据：直径、螺距与 60° 基本牙型角为有理数，含 √3 的量返回精确符号（`rationalPart + sqrtCoefficient·√3`），`decimalApprox` 仅供显示、禁止作为几何输入。真实螺旋螺纹实体与 ISO 965 公差等级仍未实现，`get_thread_profile` 明确 `kernelExecutable: false`。来源 URL、检索日期与无法核对项记录在模块与响应中。
 
+## IGES 导出
+
+`export_model(format="iges")` 把单个原生实体导出为 ASCII IGES 5.3，具备 Start／Global／Directory Entry／Parameter Data／Terminate 五段，单位标志 2（mm），按 186/514/510/508/504/502 组成水密 B-rep：平面与端盖面用 190、圆柱面用 192、圆锥面用 194，边用 110 直线与 100 圆弧（整圆 form 0），解析面局部放置用 124；实体编号与输出确定，所有记录校验为 80 列。支持族与 STEP 相同：箱体、平面多面体、直棱柱及平面单元并集；圆柱、空心圆柱、圆台、圆锥。坐标必须能精确写成有限十进制，否则报错不取整；唯一 REAL 参数是 194 圆锥半角（按 IGES 用**度**，同 STEP 一样是文档化的有意例外）。选择支持 part 坐标或单 occurrence 的 assembly 坐标（精确刚体变换后输出）；多实体、网格／曲面／CSG、其他族与 IGES 导入仍显式报错或未实现。
+
 ## STEP 导出
 
 `export_model(format="step")` 把单个原生实体导出为 ISO 10303-21 AP214 `MANIFOLD_SOLID_BREP`（mm 单位）。首版支持平面 B-rep 实体（箱体、平面多面体、直棱柱及平面凸单元并集）与轴向实体（圆柱／圆台／圆锥，含空心圆柱）；圆边使用确定性 seam 顶点与闭合 `EDGE_CURVE`，方向由几何精确推导。坐标必须能以有限十进制精确书写，否则返回明确错误而不取整；锥面半角是 ISO 要求的 REAL 值，使用确定性全精度文本。选择可以是零件坐标下的单个原生实体，也可以是**装配坐标下的单个 occurrence**（精确刚体放置由 `rigid_shape` 变换后输出）；多实体选择、网格／曲面／CSG 及其他族会显式报错。STEP/IGES 导入中，STEP 已支持文档化的精确子集：导入平面 B-rep（箱体、凸多面体、直棱柱）与轴向实体（圆柱、空心圆柱、圆台、圆锥），使用十进制精确解析与文件自身显式单位，重建为可编辑原生实体并可参与测量／查询／布尔／装配／再导出；不支持的实体（球、圆环、样条、圆弧、平面孔、混合解析体、装配）结构化报错且不产生部分导入；IGES 仍待实现。
