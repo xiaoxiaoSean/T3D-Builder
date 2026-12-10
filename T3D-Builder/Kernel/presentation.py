@@ -302,6 +302,25 @@ def stl(path,shapes,deviation):
                 file.write(struct.pack('<12fH',*(f/length for f in d),*a,*b,*c,0))
 
 
+def _weld_mesh(vertices, triangles):
+    """Share coincident display vertices so the OBJ carries welded topology.
+
+    ``mesh`` emits independent vertices per face while tessellating.  That is
+    fine for drawing but many OBJ consumers treat every face as an isolated
+    shell island when indices are duplicated, which looks like an empty/hollow
+    shell and breaks topology-aware import.  Welding by exact float position
+    keeps the same geometry with watertight shared indices.
+    """
+    index={}; welded=[]; remap=[]
+    for point in vertices:
+        key=tuple(float(value) for value in point)
+        slot=index.get(key)
+        if slot is None:
+            slot=len(welded); index[key]=slot; welded.append(key)
+        remap.append(slot)
+    return welded,[remap[i] for i in triangles]
+
+
 def obj(objects):
     from assembly import point
     from io import StringIO
@@ -313,7 +332,11 @@ def obj(objects):
             mtl.write(f'newmtl {name}\nKd '+ ' '.join(format(k,'.17g') for k in rgb)+'\nillum 1\n\n')
         return name
     for i,(shape,frame,color) in enumerate(objects,1):
-        m={'vertices':shape['vertices'],'faces':shape['faces']} if shape.get('sourceKind')=='mesh' else mesh(shape,.01)
+        if shape.get('sourceKind')=='mesh':
+            m={'vertices':shape['vertices'],'faces':shape['faces']}
+        else:
+            m=mesh(shape,.01)
+            m['vertices'],m['triangles']=_weld_mesh(m['vertices'],m['triangles'])
         geo.write(f'o component_{i}\n')
         for p in m['vertices']:
             if frame is not None: p=point(frame,p)
