@@ -95,7 +95,7 @@
 | G | 最近距离 | P0 | 平面实体/实例、仿射平面曲面及导入三角网格两两距离已有；网格-平面实体/修剪曲面/多边形壳体、多边形壳体-平面实体/修剪曲面/壳体均已支持，一般曲面和任意自由形态最近点待完成 |
 | G | 射线求交 | P1 | 多种二次解析实体、胶囊、导入网格面、仿射平面修剪曲面、多边形壳体及可约化为二次根式的圆环中心线／平行轴射线已有精确离散命中；共面重叠、一般曲面及多个实体并集外边界待完成 |
 | G | 平面轮廓 | P1 | 原生支持几何族截面/投影；多边形壳截面返回精确线段、孤立点及共面边界，通用曲面和其他网格剖切待完成 |
-| G | 拓扑查询 | P0 | 部分，原生分页拓扑已有，全部曲面族和持久命名待完成 |
+| G | 拓扑查询 | P0 | 部分，原生分页拓扑已有，刚体旋转/平移的 affine_solid 现展开为底层平面/轴向原生 primitive 返回拓扑；缩放/剪切/镜像仿射体、全部曲面族和持久命名待完成 |
 | G | 水密性 | P1 | 部分，原生结构检查、精确壳体面积/边界包围盒与开口边定位已有，一般曲面漏洞面积待完成 |
 | G | 一致性 | P2 | 部分，重复整面、结构和非正体积已有；新增 `check_model_consistency` 检测重复体（相同精确形状指纹）、精确零体积体、开放壳与未被引用片体候选；薄壁、自交与倒扣仍需通用精确分析，显式 unverified |
 | H | 精确算术 | P0 | 已有有理内核和显式符号测量，一般代数坐标运算待完成 |
@@ -195,6 +195,7 @@
 - 本轮 B 域新增通用 CSG 回退：平面/图实体/同轴圆切除之外的闭合实体布尔生成精确 CSG 树（精确三值点分类与 enclosure 包围盒、文档化近似显示网格；闭式质量属性/拓扑/剖面/射线显式不支持）。K 域新增 STEP 导出首版（单个平面或轴向原生实体 → AP214 MANIFOLD_SOLID_BREP，mm、确定性编号、精确有限十进制、整圆 seam 与方向推导；装配/多实体/其他族明确报错），`export_model(format="step")` 已接入。E 域新增精确 `distanceMate`/`angleMate` 装配配合，`linear_pattern` 扩展到任意平面凸单元族。
 - 本轮 LIB 域：新增可插入标准件包络（HIWIN MGN12C/H 滑块、MGN12 导轨、ISO 286 h6/h7 光轴、参数化惰轮/滑轮；轴承 reference-only）与 ISO 724/68-1 公制螺纹精确数据（含 √3 符号表达、来源 URL、真实螺旋实体明确未实现），并新增 7 个 MCP 目录/螺纹工具（`list_standard_parts`、`describe_standard_part`、`insert_standard_part`、`list_standard_threads`、`get_thread_spec`、`get_thread_profile` 及接口参考保留）。
 - 本轮 K 域 STEP 导入：新增 `step_import.py` 精确子集解析与重建（平面 box/凸 polyhedron/prism、轴向 cylinder/空心 cylinder/frustum/cone；精确十进制、显式单位、严格拓扑校验、不支持项结构化失败），`import_model(format="step")` 将结果作为可编辑 `imported_solid` 原生实体嵌入项目并可参与测量/查询/布尔/装配/再导出。同时 STEP 导出扩展为 part 坐标或单个 occurrence 装配坐标（新增 `geometry.rigid_shape` 精确刚体 primitive 映射；多实体/多装配仍显式失败）。
+- 本轮 G 域拓扑：`native_topology.describe` 支持展开行列式 +1 的刚体 `affine_solid`（平移/旋转后的平面与轴向实体可继续做 list_topology/query_topology/validate_geometry）；缩放、剪切、镜像与混合仿射仍显式不支持。
 - 审阅保留的已知保守项：合并依赖图三份文档并集导致旧依赖仍可能保守冲突；被删除／被抑制消费者的消费源保护偏保守；stale 合并把客户端自身结构错误报为 WRITE_CONFLICT；undo/redo 后旧基线记录偏保守；90 秒硬超时强杀写进程可能遗留临时文件；每次快照读对整份文档做序列化与哈希。
 - 本轮静态检查：63 个 Python 文件 AST／符号表检查、44 个内核模块跨模块符号检查、93 个 MCP 工具名与操作名核对、C# 与 Python 读写／合并白名单比对、全部 JSON 示例与 6 个 XML 文件解析、6 个 C# 源文件 Roslyn 语法树检查、空白与 `git diff --check`。除 `App.xaml` 既有行尾空格外无新增问题。
 - 未运行测试、构建、应用或模型示例；上述新增与修复仍只有静态证据。

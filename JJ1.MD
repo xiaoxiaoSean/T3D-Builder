@@ -496,10 +496,11 @@
 - 标准件与螺纹（LIB 增量）：新增 `Kernel/catalog_parts.py`（25 个 SKU：HIWIN MGN12C/H 滑块与 MGN12 导轨精确包络、ISO 286 h6/h7 光轴、参数化惰轮/滑轮；轴承 623–626/608 为 reference-only；来源 URL/revision/retrieved 记录在条目中）与 `Kernel/threads.py`（ISO 724/68-1 公制粗牙 M1–M64 与细牙子集，直径/螺距/60° 有理，含 √3 量以精确符号节点给出；真实螺旋实体明确未实现）。worker 新增只读 op `catalog_parts_list/describe`、`catalog_threads_list/spec/profile` 与写 op `catalog_part_insert`（整批原子 add，响应附 `catalogPart` 元数据）；MCP 新增 6 个工具并更新目录/螺纹能力说明。新增 `tests/test_catalog_parts.py`。
 - STEP 导入（K-P1 增量）：新增 `Kernel/step_import.py`（3166 行）：解析 ISO 10303-21 子集（点/方向/顶点/线/圆/平面/圆柱面/圆锥面/边环/闭合壳/实体），十进制字符串精确转 Fraction（无 float）、显式单位精确换算到 mm、严格闭合与方向/非流形校验；重建平面（box/凸 polyhedron/prism）与轴向（cylinder/空心 cylinder/frustum/cone）原生实体，不支持实体/装配/混合解析体/圆弧/平面孔结构化失败。worker `import` 新增 `format="step"`：解析后嵌入为 `imported_solid` 特征（spec 以 `json_exact` 保存、build 时用 `exact_primitives` 精确还原），成为可编辑原生实体，可参与测量/查询/布尔/装配/再导出；`import_model` 描述、能力清单、README、台账已同步。新增 `tests/test_step_roundtrip.py`。
 - STEP 装配坐标导出（K-P1 增量）：新增 `geometry.rigid_shape`，按精确正交标架映射支持的平面/轴向原生 primitive（box→polyhedron、polyhedron/prism 点映射、cylinder/frustum/cone 保留半径高度并旋转 start/end 与轴框架）；`export_model(format="step")` 现在支持 part 坐标或单个 occurrence 的 assembly 坐标，多实体/多装配仍显式报错。`tests/test_step_export.py` 增加刚体变换导出断言。
+- 刚体仿射体原生拓扑（G-P0 增量）：`native_topology.describe` 现在把行列式 +1 的刚体 `affine_solid` 展开为底层平面/轴向原生 primitive（box/polyhedron 单元点映射、prism 框架映射、cylinder/frustum/cone 端点与轴框架旋转、ellipsoid/torus 框架旋转），从而 `list_topology`/`query_topology`/`validate_geometry` 可在平移与旋转后的实体上工作；缩放、剪切、镜像仿射体与混合仿射/直接 primitive 仍明确报错。新增 `tests/test_affine_topology.py`。
 
 ### 11.3 本轮静态检查
 
-- Python：77 个文件 AST 解析与符号表未定义全局检查（0 问题）；50 个内核模块的 `from ... import` 与模块属性存在性交叉检查（0 问题，含函数内惰性 import 目标）。
+- Python：78 个文件 AST 解析与符号表未定义全局检查（0 问题）；50 个内核模块的 `from ... import` 与模块属性存在性交叉检查（0 问题，含函数内惰性 import 目标）。
 - 协议：101 个 MCP 工具名唯一；`Run`/`Add` 操作名与 worker 分派、feature 分支一致；C# `ReadOperations`(33) 与 worker 快照白名单(32) 逐项一致（`document_state` 宿主特判）；合并操作集差异仅为 `batch` 入口；全部 JSON 示例可解析；6 个 XML/XAML/项目文件可解析。
 - C#：6 个产品源文件经 Roslyn 语法树解析，0 语法错误、0 警告。
 - 空白与 `git diff --check`：除交接已说明的 `App.xaml` 第 7 行既有行尾空格外无新增问题。

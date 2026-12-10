@@ -18,7 +18,7 @@ import hashlib
 import geometry as g
 import polyhedron as ph
 import prism
-from sketch import ModelError, add, cross, dot, json_exact, mul, number, sub, unsupported
+from sketch import ModelError, Q, add, cross, dot, json_exact, mul, number, sub, unsupported
 
 
 _PLANAR = {'box', 'polyhedron', 'prism'}
@@ -348,6 +348,70 @@ def _planar(boundary, parts):
     return boundary.finish(closed)
 
 
+def _affine_primitives(part):
+    """Expand one properly rotated affine solid into plain native primitives.
+
+    Rigid orthonormal placements keep exact analytic representations: planar
+    cells stay planar polyhedra, prisms keep their profile polygon, and
+    cylinders/frusta/cones, ellipsoids and tori keep their analytic parameters
+    while points translate and directions rotate. Scaling, shear, reflections and
+    other source families fail closed because they need a general B-rep.
+    """
+    matrix = part.get('matrix')
+    translation = part.get('translation')
+    source = part.get('source')
+    if (not isinstance(matrix, (list, tuple)) or len(matrix) != 3
+            or not isinstance(translation, (list, tuple)) or len(translation) != 3
+            or not isinstance(source, dict) or not isinstance(source.get('primitives'), list)
+            or not source['primitives']):
+        _invalid('An affine solid needs a 3x3 matrix, a translation and nonempty source primitives.')
+    rows = [_point(row, 3) for row in matrix]
+    offset = _point(translation, 3)
+    for i in range(3):
+        for j in range(3):
+            if dot(rows[i], rows[j]) != (Q(1) if i == j else Q(0)):
+                unsupported('Native topology of a scaled or sheared affine solid requires a general B-rep.')
+    if part.get('determinant') != 1:
+        unsupported('Native topology currently requires a proper rotation affine solid with determinant +1.')
+
+    def point(value):
+        return add(tuple(dot(row, value) for row in rows), offset)
+
+    def vector(value):
+        return tuple(dot(row, value) for row in rows)
+
+    def frame(value):
+        return {'origin': point(value['origin']),
+                **{key: vector(value[key]) for key in ('xAxis', 'yAxis', 'normal')}}
+
+    mapped = []
+    for source_part in source['primitives']:
+        kind = source_part.get('type') if isinstance(source_part, dict) else None
+        if kind in ('box', 'polyhedron'):
+            for cell in ph.from_primitive(_primitive(source_part)):
+                mapped.append({'type': 'polyhedron',
+                               'faces': [[point(vertex) for vertex in face] for face in cell['faces']]})
+        elif kind == 'prism':
+            native = _primitive(source_part)
+            mapped.append({'type': 'prism', 'frame': frame(native['frame']),
+                           'polygon': native['polygon'], 'height': native['height']})
+        elif kind in ('cylinder', 'frustum', 'cone'):
+            native = _primitive(source_part)
+            mapped.append({**native, 'start': point(native['start']), 'end': point(native['end']),
+                           **{key: vector(native[key]) for key in ('axis', 'xAxis', 'yAxis')}})
+        elif kind == 'ellipsoid':
+            native = _primitive(source_part)
+            mapped.append({**native, 'center': point(native['center']), 'frame': frame(native['frame'])})
+        elif kind == 'torus':
+            native = _primitive(source_part)
+            mapped.append({**native, 'center': point(native['center']),
+                           'axisDirection': vector(native['axisDirection']),
+                           'radialDirection': vector(native['radialDirection'])})
+        else:
+            unsupported(f'Native topology of a rigidly transformed {kind!r} primitive is not implemented.')
+    return mapped
+
+
 def _axial(boundary, p):
     rings = [[], []]
     for index, (center, outer) in enumerate(((p['start'], p['radius']), (p['end'], p['endRadius']))):
@@ -395,6 +459,15 @@ def describe(shape, body_id):
         _invalid('Expected a nonempty list of shape primitives.')
     if len(raw_parts) > ph.MAX_CELLS:
         raise ModelError('MODEL_LIMIT', 'Native topology exceeds the primitive limit.')
+    if any(isinstance(part, dict) and part.get('type') == 'affine_solid' for part in raw_parts):
+        if not all(isinstance(part, dict) and part.get('type') == 'affine_solid' for part in raw_parts):
+            unsupported('Native topology does not mix affine solids with direct native primitives.')
+        expanded = []
+        for part in raw_parts:
+            expanded.extend(_affine_primitives(part))
+        raw_parts = expanded
+        if len(raw_parts) > ph.MAX_CELLS:
+            raise ModelError('MODEL_LIMIT', 'Native topology exceeds the primitive limit.')
     if len(raw_parts)==1 and isinstance(raw_parts[0],dict) and raw_parts[0].get('type')=='polygon_revolve':
         import polygon_revolve
         return polygon_revolve.topology(raw_parts[0],body_id)
