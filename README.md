@@ -59,7 +59,7 @@ dotnet build T3D-Builder.slnx
 
 在特征历史中选中实体、导入网格或装配实例，再用 **文件 → 设置所选颜色**；MCP 对应 `set_color`，输入 `#RRGGBB` 或 `null`。颜色保存在 `.t3bp` 中，实例颜色优先于零件颜色，不参与几何计算。
 
-**文件 → 导出 OBJ / MTL** 导出可见模型；选择实例导出时也可选 OBJ。MCP 用 `export_model` 的 `format: "obj"`，返回 `materialFile`。将 `.obj` 和对应 `.mtl` 一起复制。OBJ 输出为三角网格，不代替 `.t3bp` 精确模型；导出时会焊接重合显示顶点并共享索引，使每个对象的网格具有连续的水密拓扑而不是孤立三角形壳；当前 OBJ 导入仅恢复三角几何，不读取外部材质文件。
+**文件 → 导出 OBJ / MTL** 导出可见模型；选择实例导出时也可选 OBJ。MCP 用 `export_model` 的 `format: "obj"`，返回 `materialFile`。将 `.obj` 和对应 `.mtl` 一起复制。OBJ 输出为三角网格，不代替 `.t3bp` 精确模型；导出时会先写全部顶点再写面（标准 OBJ 顺序），并按精确显示坐标焊接重合顶点、共享索引，使每个对象具有连续水密拓扑而不是孤立三角形壳；已用 Creality Print（Orca 分支）CLI 对实测导出文件完成切片验证。当前 OBJ 导入仅恢复三角几何，不读取外部材质文件。
 
 ## AI 功能发现和新增查询
 

@@ -47,6 +47,13 @@ def edge_uses(faces):
 
 
 class ObjExportTopology(unittest.TestCase):
+    def test_all_vertices_precede_faces(self):
+        text, _ = presentation.obj([(box(), None, '#EF995F'), (cylinder(), None, '#EF995F')])
+        lines = text.decode('ascii').splitlines()
+        first_face = next(index for index, line in enumerate(lines) if line.startswith('f '))
+        last_vertex = max(index for index, line in enumerate(lines) if line.startswith('v '))
+        self.assertLess(last_vertex, first_face)
+
     def test_box_obj_is_welded_and_watertight(self):
         text, mtl = presentation.obj([(box(), None, '#EF995F')])
         self.assertTrue(mtl)

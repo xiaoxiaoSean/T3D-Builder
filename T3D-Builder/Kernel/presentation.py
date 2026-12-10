@@ -324,34 +324,42 @@ def _weld_mesh(vertices, triangles):
 def obj(objects):
     from assembly import point
     from io import StringIO
-    geo,mtl=StringIO(),StringIO(); geo.write('# T3D Builder - units mm\n'); used=set(); offset=1
+    geo,mtl=StringIO(),StringIO(); geo.write('# T3D Builder - units mm\n'); used=set()
     def material_name(color):
         name='rgb_'+color[1:]
         if name not in used:
             used.add(name); rgb=[int(color[j:j+2],16)/255 for j in (1,3,5)]
             mtl.write(f'newmtl {name}\nKd '+ ' '.join(format(k,'.17g') for k in rgb)+'\nillum 1\n\n')
         return name
+    prepared=[]
     for i,(shape,frame,color) in enumerate(objects,1):
         if shape.get('sourceKind')=='mesh':
             m={'vertices':shape['vertices'],'faces':shape['faces']}
         else:
             m=mesh(shape,.01)
             m['vertices'],m['triangles']=_weld_mesh(m['vertices'],m['triangles'])
-        geo.write(f'o component_{i}\n')
-        for p in m['vertices']:
-            if frame is not None: p=point(frame,p)
-            geo.write('v '+' '.join(format(float(k),'.17g') for k in p)+'\n')
+        positions=[point(frame,p) if frame is not None else p for p in m['vertices']]
         faces=m.get('faces')
         appearance=shape.get('appearance') if faces is not None else None
         materials=appearance['materials'] if appearance else {}
         assignments=appearance['faceMaterials'] if appearance else []
-        active_material=None
         triangles=faces if faces is not None else [m['triangles'][j:j+3] for j in range(0,len(m['triangles']),3)]
+        prepared.append((i,positions,triangles,materials,assignments,color))
+    # Standard OBJ ordering: every vertex first, then objects/faces. Some slicer
+    # parsers (Orca-family) build their index array from the whole coordinate
+    # stream before validating faces, so interleaved vertices/faces are fragile.
+    for _,positions,_,_,_,_ in prepared:
+        for p in positions:
+            geo.write('v '+' '.join(format(float(k),'.17g') for k in p)+'\n')
+    offset=1
+    for i,positions,triangles,materials,assignments,color in prepared:
+        geo.write(f'o component_{i}\n')
+        active_material=None
         for face_index,face in enumerate(triangles):
             face_color=materials.get(assignments[face_index]) if face_index<len(assignments) and assignments[face_index] is not None else None
             name=material_name(face_color or color)
             if name!=active_material:
                 geo.write(f'usemtl {name}\n'); active_material=name
             geo.write('f '+' '.join(str(offset+k) for k in face)+'\n')
-        offset+=len(m['vertices'])
+        offset+=len(positions)
     return geo.getvalue().encode('ascii'),mtl.getvalue().encode('ascii')
