@@ -87,6 +87,7 @@ internal sealed class CadTools(McpModel model)
           "historical_read":{"tool":"get_feature","documentId":"<current-document-id>","id":"<feature-id>","expectedRevision":0},
           "query_ray":{"query":{"bodyId":"<solid-or-mesh-id>","origin":[0,0,20],"direction":[0,0,-1]}},
           "split_body":{"spec":{"bodyId":"<planar-solid-id>","plane":"XY","keep":"positive"}},
+          "split_body_by_tool":{"tool":"split_body","spec":{"bodyId":"<planar-solid-id>","toolId":"<planar-cutter-id>","keep":"inside"}},
           "shell_profile":{"spec":{"sketchId":"<profile-sketch>","displacement":[0,0,20],"wall":2}},
           "shell_body":{"spec":{"bodyId":"<box-id>","thickness":1}},
           "bridge_surfaces":{"spec":{"firstSurfaceId":"<first-patch>","secondSurfaceId":"<second-patch>","continuity":"G2","firstScale":1,"secondScale":1}},
@@ -310,7 +311,7 @@ internal sealed class CadTools(McpModel model)
     public Task<CallToolResult> Ray(Guid documentId, JsonElement query, long? expectedRevision = null, CancellationToken ct = default) => Run("query_ray", query, documentId, expectedRevision, ct);
 
     [McpServerTool(Name = "split_body", OpenWorld = false)]
-    [Description("Keep one side of a datum plane on a planar solid. spec={bodyId,plane:planeId|{origin,normal,xAxis},keep?:negative|positive}. Signed distance is dot(normal,point-origin). The exact result retains the requested closed half-space and consumes its source. Supports boxes, polyhedra and straight-sided prisms. Zero-volume results reject atomically. General curved splitting remains unfinished.")]
+    [Description("Keep one side of a datum plane, or the inside/outside of another planar solid, on a planar solid. spec={bodyId,plane:planeId|{origin,normal,xAxis},keep?:negative|positive} to split by a plane (signed distance is dot(normal,point-origin)); or spec={bodyId,toolId,keep:inside|outside} to split by another exact planar solid (tool is preserved). The exact result retains the requested closed region and consumes only its source body. Supports boxes, polyhedra and straight-sided prisms; both bodies must be on the same planar cell family. Zero-volume results reject atomically. General curved splitting remains unfinished.")]
     public Task<CallToolResult> SplitBody(Guid documentId, long expectedRevision, JsonElement spec, string? name = null, CancellationToken ct = default) => Add("split_body", spec, name, documentId, expectedRevision, ct);
 
     [McpServerTool(Name = "shell_profile", OpenWorld = false)]

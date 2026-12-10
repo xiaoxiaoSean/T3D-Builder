@@ -320,6 +320,20 @@ def feature(kind,s,nodes,params):
     if kind=='split_body':
         from sketch import BASE,framespec
         source=get('bodyId','shape')['shape']['primitives']
+        if 'toolId' in s:
+            if 'plane' in s:
+                raise ModelError('INVALID_PARAMETER','Supply either plane or toolId for split_body, not both.',path='toolId')
+            side=s.get('keep')
+            if side not in ('inside','outside'):
+                raise ModelError('INVALID_PARAMETER','keep must be inside or outside when split_body uses toolId.',path='keep')
+            tool=get('toolId','shape')['shape']['primitives']
+            if any(part['type'] not in ('box','polyhedron','prism') for part in source+tool):
+                unsupported('Exact body splitting currently supports planar cell solids; curved or CSG cutters need an exposed B-rep.')
+            source_cells=[cell for part in source for cell in ph.from_primitive(part)]
+            tool_cells=[cell for part in tool for cell in ph.from_primitive(part)]
+            result=ph.boolean('intersect' if side=='inside' else 'subtract',source_cells,tool_cells)
+            if not result: raise ModelError('NO_SOLID','The cutting body leaves no volume on the selected side.')
+            return {'primitives':result}
         reference=s['plane']
         frame=(BASE.get(reference) or nodes.get(reference,{}).get('frame')) if isinstance(reference,str) else framespec(reference,params)
         if frame is None: raise ModelError('INVALID_REFERENCE','Select an existing datum plane.')

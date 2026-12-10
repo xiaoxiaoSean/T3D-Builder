@@ -501,10 +501,11 @@
 - 写入取消与保存原子性（I-P1 增量）：宿主把 MCP 取消令牌传入内核调用；在提交被确认前取消会回收内核工作进程，下一次请求从上次提交检查点恢复，不会产生半提交版本（已完成提交仍原子或幂等重放）。`Session.save` 改为临时文件 + `os.replace` 原子写入。能力文档、`get_operation_status` 描述、README 并发说明与台账同步。
 - CSG 精确质量属性（B-P0 增量）：`csg.measure` 在精确 enclosure 包围盒可证明操作数分离时，对并集按精确有理/符号相加合成体积、质心、二阶矩与惯性张量，对差集返回左操作数质量属性（`measureStatus: exact-partial`、`measureBasis` 说明依据）；重叠 CSG 仍以 `UNSUPPORTED_EXACT_OPERATION` 失败。另外相同操作数的并／交精确化简为该实体、自减与 enclosure 分离交集给出结构化 `NO_SOLID`。测量工具描述、能力清单、README 与 `tests/test_csg.py` 同步更新。
 - 薄壁一致性检测（G-P2 增量）：`check_model_consistency` 新增可选精确正数 `minWallMm`；对 box/polyhedron/prism 凸面平面实体，提取精确平面面，检测相对平行、投影重叠且按精确平方比较小于阈值的面对，报告面对索引、面心、精确/平方间隙证据；其他族标记 unverified，自交与倒扣仍显式未实现。MCP 工具签名、worker、README、能力清单与 `tests/test_consistency.py` 同步。
+- 实体切割扩展（B-P1 增量）：`split_body` 除按基准面分割外，新增 `toolId` 指定的另一精确平面实体切割（`keep: inside|outside`），直接使用精确多面体布尔交集/差集，保留刀具、只消耗被切实体；空结果原子拒绝，混合曲面族显式不支持。MCP 描述与示例、README、台账与新增 `tests/test_boolean_split.py` 同步。
 
 ### 11.3 本轮静态检查
 
-- Python：79 个文件 AST 解析与符号表未定义全局检查（0 问题）；50 个内核模块的 `from ... import` 与模块属性存在性交叉检查（0 问题，含函数内惰性 import 目标）。
+- Python：80 个文件 AST 解析与符号表未定义全局检查（0 问题）；50 个内核模块的 `from ... import` 与模块属性存在性交叉检查（0 问题，含函数内惰性 import 目标）。
 - 协议：101 个 MCP 工具名唯一；`Run`/`Add` 操作名与 worker 分派、feature 分支一致；C# `ReadOperations`(33) 与 worker 快照白名单(32) 逐项一致（`document_state` 宿主特判）；合并操作集差异仅为 `batch` 入口；全部 JSON 示例可解析；6 个 XML/XAML/项目文件可解析。
 - C#：6 个产品源文件经 Roslyn 语法树解析，0 语法错误、0 警告。
 - 空白与 `git diff --check`：除交接已说明的 `App.xaml` 第 7 行既有行尾空格外无新增问题。
