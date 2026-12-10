@@ -23,7 +23,7 @@ Public API
 ``contains(primitive, point)``  exact ``'inside' | 'boundary' | 'outside'``
 ``bounds(primitive)``           exact enclosure AABB, ``kind='enclosure'``
 ``enclosure_bounds(primitive)`` soft variant returning ``kind='unknown'``
-``measure(primitive)``          always raises (see below)
+``measure(primitive)``          exact mass properties when enclosure-disjoint
 ``display(primitive, dev)``     presentation-only approximate boundary mesh
 
 Exactness boundary
@@ -41,9 +41,11 @@ Exactness boundary
   values or exact symbolic expression nodes; a union whose two operand extrema
   cannot be compared exactly (radicals) yields the documented symbolic
   ``{'type': 'Min'|'Max', 'args': [...]}`` node instead of a rounded number.
-* ``measure`` is deliberately unsupported.  Exact closed-form mass properties
-  of a general curved CSG solid require an exposed-boundary B-rep that the
-  kernel does not build; the function fails closed with
+* ``measure`` is exact for enclosure-disjoint union/subtract operands: exact
+  operand AABBs prove the solids separate, so union mass properties compose by
+  exact rational/symbolic addition and a subtraction reduces to its left
+  operand.  An overlapping general CSG Boolean still requires an exposed-boundary
+  B-rep with trimmed intersection curves; it fails closed with
   ``UNSUPPORTED_EXACT_OPERATION`` and never guesses a float volume.
 * ``display`` is a presentation-only approximation.  Operand meshes come from
   ``presentation.mesh`` with float vertices; each display vertex is converted
@@ -344,25 +346,123 @@ def contains(primitive, point):
     return _csg_state(_as_csg(primitive), _exact_point(point), 0)
 
 
-def measure(primitive):
-    """Always raise ``UNSUPPORTED_EXACT_OPERATION``: no float approximation.
-
-    The kernel only reports exact closed-form mass properties for natively
-    measurable solids.  A general curved CSG solid would first need an
-    exposed-boundary B-rep (trimmed intersection curves, boolean classification
-    of every face); that representation does not exist here, so this function
-    fails closed instead of guessing.  Exact point classification and enclosure
-    bounds remain available.
-    """
-    csg = _as_csg(primitive)
-    op, _, _ = _csg_fields(csg)
+def _measure_unsupported(op):
     raise ModelError(
         'UNSUPPORTED_EXACT_OPERATION',
         'Exact closed-form mass properties of a general curved CSG solid are not yet available.',
         operation=op,
         representation='general_csg',
         suggestion='Use contains for exact point classification and bounds for an enclosure; '
+                   'enclosure-disjoint union/subtract operands do report exact mass properties; '
                    'convert planar operands to polyhedron cells when an exact volume is required.')
+
+
+def _plain_scalar(value):
+    return value if isinstance(value, (int, Q)) else None
+
+
+def _extents_disjoint(left, right):
+    """True only when exact comparable enclosure extents prove the operands separate."""
+    for axis in range(3):
+        left_max, right_min = _plain_scalar(left['max'][axis]), _plain_scalar(right['min'][axis])
+        if left_max is not None and right_min is not None and left_max < right_min:
+            return True
+        left_min, right_max = _plain_scalar(left['min'][axis]), _plain_scalar(right['max'][axis])
+        if left_min is not None and right_max is not None and left_min > right_max:
+            return True
+    return False
+
+
+def _operand_measure(shape, key):
+    import geometry
+    try:
+        return geometry.measure(shape)
+    except ModelError as error:
+        if error.code != 'UNSUPPORTED_EXACT_OPERATION':
+            raise
+        raise ModelError('UNSUPPORTED_EXACT_OPERATION',
+                         f'The {key} CSG operand has no exact closed-form mass properties, so the Boolean total cannot be composed.',
+                         operand=key, reason=error.details.get('message') if hasattr(error, 'details') and isinstance(error.details, dict) else str(error)) from None
+
+
+def _matrix_combine(left, right):
+    from exact_expr import add
+    return [[add(left[i][j], right[i][j]) for j in range(3)] for i in range(3)]
+
+
+def _central_second(second, volume, centroid):
+    from exact_expr import add, multiply
+    return [[add(second[i][j], multiply(-1, volume, centroid[i], centroid[j])) for j in range(3)]
+            for i in range(3)]
+
+
+def _inertia(tensor):
+    from exact_expr import add, multiply
+    return [[add(*(tensor[k][k] for k in range(3) if k != i)) if i == j
+             else multiply(-1, tensor[i][j]) for j in range(3)] for i in range(3)]
+
+
+def _disjoint_union_measure(left, right):
+    from exact_expr import add, multiply, divide
+    first = _operand_measure(left, 'left')
+    second = _operand_measure(right, 'right')
+    if any(key not in first for key in ('volumeMm3', 'centroid', 'secondMoment')) \
+            or any(key not in second for key in ('volumeMm3', 'centroid', 'secondMoment')):
+        _measure_unsupported('union')
+    volume = add(first['volumeMm3'], second['volumeMm3'])
+    centroid = [divide(add(multiply(first['volumeMm3'], first['centroid'][i]),
+                           multiply(second['volumeMm3'], second['centroid'][i])), volume)
+                for i in range(3)]
+    second_moment = _matrix_combine(first['secondMoment'], second['secondMoment'])
+    central = _central_second(second_moment, volume, centroid)
+    result = {'volumeMm3': volume, 'centroid': centroid,
+              'secondMoment': second_moment, 'centralSecondMoment': central,
+              'inertiaTensor': _inertia(second_moment), 'centralInertiaTensor': _inertia(central),
+              'momentUnits': 'mm^5', 'momentReference': 'world axes; noncentral tensors about world origin',
+              'geometryKind': 'csg-union', 'representation': 'csg', 'operation': 'union',
+              'measureStatus': 'exact-partial',
+              'measureBasis': 'operand enclosure bounds are disjoint, so mass properties add exactly'}
+    if 'bounds' in first and 'bounds' in second:
+        result['bounds'] = {
+            'min': tuple(_extremum('min', (first['bounds']['min'][i], second['bounds']['min'][i])) for i in range(3)),
+            'max': tuple(_extremum('max', (first['bounds']['max'][i], second['bounds']['max'][i])) for i in range(3))}
+    if 'areaMm2' in first and 'areaMm2' in second:
+        result['areaMm2'] = add(first['areaMm2'], second['areaMm2'])
+    return result
+
+
+def _disjoint_subtract_measure(left):
+    measured = _operand_measure(left, 'left')
+    if any(key not in measured for key in ('volumeMm3', 'centroid')):
+        _measure_unsupported('subtract')
+    result = copy.deepcopy(measured)
+    result.update({'geometryKind': 'csg-subtract', 'representation': 'csg', 'operation': 'subtract',
+                   'measureStatus': 'exact-partial',
+                   'measureBasis': 'right operand enclosure bounds are disjoint from the left, so the result equals the left operand'})
+    return result
+
+
+def measure(primitive):
+    """Exact mass properties for enclosure-disjoint union/subtract operands.
+
+    A general overlapping CSG Boolean still needs an exposed-boundary B-rep with
+    trimmed intersection curves, so it raises ``UNSUPPORTED_EXACT_OPERATION``.
+    When exact operand enclosure AABBs prove the two solids separate, a union's
+    volume, centroid, second moments and inertia tensors add exactly, and a
+    subtraction reduces exactly to its left operand.  Point classification and
+    enclosure bounds remain available in every case; no float is used.
+    """
+    part = _as_csg(primitive)
+    op, left, right = _csg_fields(part)
+    if op in ('union', 'subtract'):
+        try:
+            left_extent = _shape_enclosure(left, 'left', 1)
+            right_extent = _shape_enclosure(right, 'right', 1)
+        except ModelError:
+            _measure_unsupported(op)
+        if _extents_disjoint(left_extent, right_extent):
+            return _disjoint_union_measure(left, right) if op == 'union' else _disjoint_subtract_measure(left)
+    _measure_unsupported(op)
 
 
 def _extremum(op, values):

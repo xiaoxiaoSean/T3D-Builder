@@ -1,9 +1,10 @@
 """General CSG Boolean primitive regressions (source-stage only).
 
-Exact classification and enclosure bounds are checked directly; mass properties
-must stay explicitly unsupported and display data must be well formed. These
-tests are recorded for a later run; under the current static-only development
-instruction they are not executed.
+Exact classification and enclosure bounds are checked directly; overlapping mass
+properties must stay explicitly unsupported while enclosure-disjoint union and
+subtract compose exact moments/composite inertia, and display data must be well
+formed. These tests are recorded for a later run; under the current static-only
+development instruction they are not executed.
 """
 import pathlib
 import sys
@@ -91,12 +92,31 @@ class GeneralCsg(unittest.TestCase):
         subtract = csg.bounds(primitive('subtract'))
         self.assertEqual((subtract['min'], subtract['max']), ((Q(0), Q(0), Q(0)), (Q(2), Q(2), Q(2))))
 
-    def test_measure_stays_explicitly_unsupported(self):
+    def test_measure_stays_explicitly_unsupported_for_overlapping_operands(self):
         self.assert_error('UNSUPPORTED_EXACT_OPERATION', csg.measure, primitive('union'))
         with self.assertRaises(Exception) as caught:
             geometry.measure({'primitives': [primitive('union')]})
         self.assertEqual(caught.exception.code, 'UNSUPPORTED_EXACT_OPERATION')
         self.assertEqual(caught.exception.details.get('operation'), 'union')
+
+    def test_enclosure_disjoint_union_and_subtract_compose_exact_moments(self):
+        left = box((0, 0, 0), (2, 2, 2))
+        right = box((5, 0, 0), (6, 1, 1))
+        measured = geometry.measure(csg.make('union', left, right))
+        self.assertEqual(measured['volumeMm3'], Q(9))
+        self.assertEqual(measured['centroid'], [Q(3, 2), Q(17, 18), Q(17, 18)])
+        self.assertEqual(measured['measureStatus'], 'exact-partial')
+        self.assertEqual(measured['bounds']['min'], (Q(0), Q(0), Q(0)))
+        self.assertEqual(measured['bounds']['max'], (Q(6), Q(2), Q(2)))
+        self.assertEqual(measured['measureBasis'],
+                         'operand enclosure bounds are disjoint, so mass properties add exactly')
+        # Central inertia is derived from the composed moments, not approximated:
+        # 8*(4+4)/12 + 1*(1+1)/12 plus the parallel-axis terms about the union centroid.
+        self.assertEqual(measured['centralInertiaTensor'][0][0], Q(107, 18))
+        subtracted = geometry.measure(csg.make('subtract', left, right))
+        self.assertEqual(subtracted['volumeMm3'], Q(8))
+        self.assertEqual(subtracted['geometryKind'], 'csg-subtract')
+        self.assertEqual(subtracted['measureStatus'], 'exact-partial')
 
     def test_display_mesh_is_presentation_only_and_well_formed(self):
         rendered = csg.display(primitive('subtract'), '0.5')
