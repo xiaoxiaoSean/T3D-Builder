@@ -118,6 +118,17 @@ class GeneralCsg(unittest.TestCase):
         self.assertEqual(subtracted['geometryKind'], 'csg-subtract')
         self.assertEqual(subtracted['measureStatus'], 'exact-partial')
 
+    def test_identical_operands_are_simplified_or_rejected(self):
+        unified = csg.make('union', LEFT, box((0, 0, 0), (2, 2, 2)))
+        self.assertEqual(unified['primitives'][0]['type'], 'box')
+        intersected = csg.make('intersect', LEFT, box((0, 0, 0), (2, 2, 2)))
+        self.assertEqual(intersected['primitives'][0]['type'], 'box')
+        with self.assertRaises(Exception) as caught:
+            csg.make('subtract', LEFT, box((0, 0, 0), (2, 2, 2)))
+        self.assertEqual(caught.exception.code, 'NO_SOLID')
+        self.assert_error('NO_SOLID', csg.measure,
+                          csg.make('intersect', LEFT, box((5, 0, 0), (6, 1, 1)))['primitives'][0])
+
     def test_display_mesh_is_presentation_only_and_well_formed(self):
         rendered = csg.display(primitive('subtract'), '0.5')
         self.assertEqual(len(rendered['triangles']) % 3, 0)

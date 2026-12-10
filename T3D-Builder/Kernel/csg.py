@@ -190,12 +190,23 @@ def make(op, left, right):
     as independent deep copies, so later mutation of the caller's dictionaries
     cannot change the returned primitive.  This function is exact: input
     validation never converts coordinates or touches the predicate path.
+    Identical operands are simplified exactly: union/intersect return that solid
+    and subtract raises ``NO_SOLID`` for the empty result.
     """
     if op not in OPERATIONS:
         details = {'operation': op} if isinstance(op, str) else {}
         raise ModelError('INVALID_PARAMETER', 'CSG operation must be union, subtract or intersect.', **details)
     left = _checked_shape(left, 'left', 0)
     right = _checked_shape(right, 'right', 0)
+    if left == right:
+        # Identical operands are an exact degenerate case: the union and the
+        # intersection are that solid, while the subtraction is empty and must
+        # fail explicitly rather than create a closed tree that classifies
+        # everywhere as outside.
+        if op in ('union', 'intersect'):
+            return {'primitives': copy.deepcopy(left['primitives'])}
+        raise ModelError('NO_SOLID', 'Subtracting a solid from itself leaves an empty result.',
+                         operation=op, reason='identical operands')
     return {'primitives': [{'type': 'csg', 'operation': op,
                             'left': copy.deepcopy(left), 'right': copy.deepcopy(right)}]}
 
@@ -449,19 +460,26 @@ def measure(primitive):
     trimmed intersection curves, so it raises ``UNSUPPORTED_EXACT_OPERATION``.
     When exact operand enclosure AABBs prove the two solids separate, a union's
     volume, centroid, second moments and inertia tensors add exactly, and a
-    subtraction reduces exactly to its left operand.  Point classification and
-    enclosure bounds remain available in every case; no float is used.
+    subtraction reduces exactly to its left operand.  An intersection whose
+    operand enclosure bounds are disjoint is provably empty and raises
+    ``NO_SOLID``.  Point classification and enclosure bounds remain available in
+    every case; no float is used.
     """
     part = _as_csg(primitive)
     op, left, right = _csg_fields(part)
-    if op in ('union', 'subtract'):
+    if op in ('union', 'subtract', 'intersect'):
         try:
             left_extent = _shape_enclosure(left, 'left', 1)
             right_extent = _shape_enclosure(right, 'right', 1)
         except ModelError:
             _measure_unsupported(op)
         if _extents_disjoint(left_extent, right_extent):
-            return _disjoint_union_measure(left, right) if op == 'union' else _disjoint_subtract_measure(left)
+            if op == 'union':
+                return _disjoint_union_measure(left, right)
+            if op == 'subtract':
+                return _disjoint_subtract_measure(left)
+            raise ModelError('NO_SOLID', 'The intersection is provably empty: operand enclosure bounds are disjoint.',
+                             operation=op, reason='enclosure-disjoint operands')
     _measure_unsupported(op)
 
 

@@ -499,7 +499,7 @@
 - 刚体仿射体原生拓扑（G-P0 增量）：`native_topology.describe` 现在把行列式 +1 的刚体 `affine_solid` 展开为底层平面/轴向原生 primitive（box/polyhedron 单元点映射、prism 框架映射、cylinder/frustum/cone 端点与轴框架旋转、ellipsoid/torus 框架旋转），从而 `list_topology`/`query_topology`/`validate_geometry` 可在平移与旋转后的实体上工作；缩放、剪切、镜像仿射体与混合仿射/直接 primitive 仍明确报错。新增 `tests/test_affine_topology.py`。
 - 刚体放置箱体的精确倒圆/倒角（B-P0 增量）：`modify_box_edge` 与 `chamfer` 分支识别行列式 +1 的 affine box，通过世界拓扑把选中边键映射回局部箱体边（双向方向匹配），在局部坐标执行既有精确倒圆/倒角后重套用同一精确仿射放置；镜像/缩放放置、非局部 Z 边与其他变换平面体仍显式报错。新增 `tests/test_affine_fillet.py`。
 - 写入取消与保存原子性（I-P1 增量）：宿主把 MCP 取消令牌传入内核调用；在提交被确认前取消会回收内核工作进程，下一次请求从上次提交检查点恢复，不会产生半提交版本（已完成提交仍原子或幂等重放）。`Session.save` 改为临时文件 + `os.replace` 原子写入。能力文档、`get_operation_status` 描述、README 并发说明与台账同步。
-- CSG 精确质量属性（B-P0 增量）：`csg.measure` 在精确 enclosure 包围盒可证明操作数分离时，对并集按精确有理/符号相加合成体积、质心、二阶矩与惯性张量，对差集返回左操作数质量属性（`measureStatus: exact-partial`、`measureBasis` 说明依据）；重叠 CSG 仍以 `UNSUPPORTED_EXACT_OPERATION` 失败。测量工具描述、能力清单、README 与 `tests/test_csg.py` 同步更新。
+- CSG 精确质量属性（B-P0 增量）：`csg.measure` 在精确 enclosure 包围盒可证明操作数分离时，对并集按精确有理/符号相加合成体积、质心、二阶矩与惯性张量，对差集返回左操作数质量属性（`measureStatus: exact-partial`、`measureBasis` 说明依据）；重叠 CSG 仍以 `UNSUPPORTED_EXACT_OPERATION` 失败。另外相同操作数的并／交精确化简为该实体、自减与 enclosure 分离交集给出结构化 `NO_SOLID`。测量工具描述、能力清单、README 与 `tests/test_csg.py` 同步更新。
 
 ### 11.3 本轮静态检查
 

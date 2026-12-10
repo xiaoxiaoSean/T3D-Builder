@@ -95,7 +95,7 @@ MCP 的 `get_document_state` 现在分开返回 `solidIds`、`surfaceIds`、`she
 | 缝合并填充 | `sew_surfaces` | 精确匹配的仿射平面片形成凸多面体，默认 `asSolid: true`。缺面时返回 `OPEN_SHELL` 和具体开放边。 |
 | 先缝合后填充 | `sew_surfaces(asSolid:false)` → `fill_shell` | 凸平面闭合壳；`inspect_geometry` 区分几何边界闭合和实体填充。 |
 | 自动封盖填充 | `cap_shell` | 对缝合壳的凸平面开口自动封盖，验证后生成凸实体。 |
-| 实体布尔 | `boolean` | 箱体、直边棱柱、平面凸多面体的并／差／交及复合分解；共享同一多项式高度场的曲面加厚体也支持 Z 区间布尔。其他闭合实体的布尔会生成精确 CSG 树：点分类为精确三值组合、包围盒为精确 enclosure，显示/网格导出为文档化近似；当操作数 enclosure 包围盒可证明分离时，并集/差集的体积、质心、二阶矩与惯性张量按精确有理/符号相加给出（`measureStatus: exact-partial`），重叠 CSG 的闭式质量属性、原生拓扑、平面剖面与射线查询仍显式不支持。 |
+| 实体布尔 | `boolean` | 箱体、直边棱柱、平面凸多面体的并／差／交及复合分解；共享同一多项式高度场的曲面加厚体也支持 Z 区间布尔。其他闭合实体的布尔会生成精确 CSG 树：点分类为精确三值组合、包围盒为精确 enclosure，显示/网格导出为文档化近似；当操作数 enclosure 包围盒可证明分离时，并集/差集的体积、质心、二阶矩与惯性张量按精确有理/符号相加给出（`measureStatus: exact-partial`），重叠 CSG 的闭式质量属性、原生拓扑、平面剖面与射线查询仍显式不支持。完全相同操作数的并／交化简为该实体，自减给出 `NO_SOLID`；enclosure 分离的交集可证明为空（`NO_SOLID`）。 |
 
 例如先用 `trim_surface` 将一个 XY 平面片裁成 `[1/4,3/4] × [1/4,3/4]`，再调用 `thicken_surface`，`spec={surfaceId:"裁剪结果 ID",thickness:2}`。查询返回的 `geometry` 确认是实体，并用该 ID 作为 `bodyIds` 做空间验证。`query_space` 默认检查填充实体。点查询显式传入网格、曲面或壳体的 `bodyIds` 时会逐个返回相应精确分类，AABB 占用查询仍只适用于填充实体。构造曲面和未填充壳体也可通过 `inspect_geometry` 检查。源曲面保留在特征历史中，不能把源曲面 ID 当作加厚结果去做实体布尔。
 
