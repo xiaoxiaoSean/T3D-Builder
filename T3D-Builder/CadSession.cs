@@ -159,7 +159,8 @@ internal sealed class CadSession : IDisposable
         "intersect_surfaces", "get_drawing", "get_bom", "list_assembly", "catalog_interfaces",
         "measure_points", "list_mesh_vertices", "display_mesh", "evaluate_surface", "evaluate_curve",
         "query_ray", "validate_geometry", "inspect_geometry", "check_interference", "evaluate_spatial_curve",
-        "model_consistency"
+        "model_consistency", "catalog_parts_list", "catalog_parts_describe", "catalog_threads_list",
+        "catalog_thread_spec", "catalog_thread_profile"
     };
     private static readonly HashSet<string> MergeOperations = new(StringComparer.Ordinal)
     {
@@ -244,7 +245,7 @@ internal sealed class CadSession : IDisposable
             var state = State;
             bool file = op is "open" or "save" or "export" or "export_drawing" or "export_drawing_svg" or "import";
             bool replace = op is "open" or "new";
-            bool commits = op is "array" or "rollback_feature" or "script" or "batch" or "discard_pending" or "reorder_feature" or "import" or "set_material" or "set_color" or "add" or "edit_feature" or "edit_sketch" or "delete_feature" or "suppress_feature" or "set_parameters" or "undo" or "redo" or "rebuild" || replace;
+            bool commits = op is "array" or "rollback_feature" or "script" or "batch" or "discard_pending" or "reorder_feature" or "import" or "set_material" or "set_color" or "add" or "edit_feature" or "edit_sketch" or "delete_feature" or "suppress_feature" or "set_parameters" or "undo" or "redo" or "rebuild" or "catalog_part_insert" || replace;
             bool read = ReadOperations.Contains(op);
             JsonElement? mergeBase = null;
             long? mergedFromRevision = null;
@@ -323,7 +324,7 @@ internal sealed class CadSession : IDisposable
                 Volatile.Write(ref _state, next);
                 try { Changed?.Invoke(next, output.TryGetProperty("scene", out var scene) ? scene : (JsonElement?)null); }
                 catch { /* observers must not change the committed outcome */ }
-                var response = Element(new { state = Info(next), affectedId = Optional(output, "affectedId"), affectedIds = Optional(output, "affectedIds"), geometry = Optional(output, "geometry"), changed, buildStats = Optional(output, "buildStats"), mergedFromRevision });
+                var response = Element(new { state = Info(next), affectedId = Optional(output, "affectedId"), affectedIds = Optional(output, "affectedIds"), geometry = Optional(output, "geometry"), changed, buildStats = Optional(output, "buildStats"), mergedFromRevision, catalogPart = Optional(output, "catalogPart") });
                 if (writeFingerprint is not null && changed && !pending && next.Revision > state.Revision)
                 {
                     _writeReplays.Clear();

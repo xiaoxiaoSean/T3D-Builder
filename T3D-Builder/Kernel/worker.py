@@ -87,6 +87,18 @@ def canonicalize_references(doc):
         feature['spec']=resolve_references(feature['spec'],doc['features'])
 
 
+def exact_primitives(raw,params):
+    """Restore exact native primitives stored as json_exact strings."""
+    def walk(value):
+        if isinstance(value,str): return number(value,params)
+        if isinstance(value,list): return [walk(item) for item in value]
+        if type(value) is int: return number(value,params)
+        if isinstance(value,dict):
+            return {key:(item if key=='type' else walk(item)) for key,item in value.items()}
+        return value
+    return [walk(primitive) for primitive in raw]
+
+
 def build_key(item,params,keys):
     dependencies=set(); used_parameters=set()
     def inspect(value):
@@ -228,6 +240,10 @@ def build(doc,previous=None):
                 node['shape']=g.feature(kind,s,nodes,params); active[fid]=node['shape']
             elif kind=='drawing':
                 node['drawing']=drawing_view(s,{'nodes':nodes,'active':active})
+            elif kind=='imported_solid':
+                node['shape']={'primitives':exact_primitives(s.get('primitives'),params)}
+                if not node['shape']['primitives']: raise ModelError('INVALID_PROJECT','An imported exact solid has no primitives.')
+                active[fid]=node['shape']
             elif kind in ('mesh','mesh_transform'):
                 if kind=='mesh': node['mesh']=mx.build(s)
                 else:
@@ -522,6 +538,7 @@ _SNAPSHOT_READ_OPERATIONS=frozenset({
     'catalog_interfaces','measure_points','list_mesh_vertices','display_mesh',
     'evaluate_surface','evaluate_curve','evaluate_spatial_curve','query_ray',
     'validate_geometry','inspect_geometry','check_interference','model_consistency',
+    'catalog_parts_list','catalog_parts_describe','catalog_threads_list','catalog_thread_spec','catalog_thread_profile',
 })
 
 
@@ -629,6 +646,25 @@ class Session:
             reject_precision_fields(a)
             edits=geometry_array.expand(a.get('spec'),self.built,self.data['features'])
             return self.apply('batch',{'operations':edits,'deferRebuild':a.get('deferRebuild',False)})
+        if op=='catalog_part_insert':
+            reject_precision_fields(a)
+            import catalog_parts
+            if not isinstance(a.get('sku'),str) or not a['sku']:
+                raise ModelError('INVALID_REFERENCE','Select a catalog SKU.',path='sku')
+            part=catalog_parts.build(a['sku'],a.get('idPrefix') or a['sku'],a.get('options'))
+            if part.get('unsupported'):
+                error=part['unsupported']
+                raise ModelError(error.get('code','UNSUPPORTED_EXACT_OPERATION'),error.get('message','This catalog entry is reference-only.'),
+                                 sku=part.get('sku'),suggestion=error.get('suggestion'),mode=part.get('mode'))
+            edits=part.get('operations') or []
+            if not edits:
+                raise ModelError('NO_SOLID','The catalog part produced no native features.',sku=part.get('sku'))
+            defer=a.get('deferRebuild',False)
+            if type(defer) is not bool:
+                raise ModelError('INVALID_ARGUMENT','deferRebuild must be boolean.',path='deferRebuild')
+            result=self.apply('batch',{'operations':edits,'deferRebuild':defer})
+            metadata={key:part[key] for key in ('sku','name','mode','geometryFidelity','idPrefix','summary','warnings','sources','revision','retrieved','exactness') if key in part}
+            return {**result,'catalogPart':metadata}
         if op=='script':
             reject_precision_fields(a)
             edits=model_script.expand(a.get('statements'),self.data['parameters'])
@@ -771,6 +807,21 @@ class Session:
             return {'u':u,'v':vv,**exact_surface.normal(shape['primitives'][0]['surface'],u,vv)}
         if op=='list_assembly': return {'occurrences':self.built['occurrences']}
         if op=='catalog_interfaces': return {'guides':catalog.guide_interfaces(),'mode':'reference_dimensions_only'}
+        if op=='catalog_parts_list':
+            import catalog_parts
+            return catalog_parts.list_parts()
+        if op=='catalog_parts_describe':
+            import catalog_parts
+            return catalog_parts.describe_part(a.get('sku'))
+        if op=='catalog_threads_list':
+            import threads
+            return threads.list_threads(a.get('kind','coarse'))
+        if op=='catalog_thread_spec':
+            import threads
+            return threads.thread_spec(a.get('designation'))
+        if op=='catalog_thread_profile':
+            import threads
+            return threads.thread_profile_loop(a.get('designation'),a.get('external',True),a.get('length'))
         if op=='check_interference':
             ids=[a['firstId'],a['secondId']]; occ=self.built['occurrences']
             if ids[0]==ids[1] or any(i not in occ or occ[i]['partId'] is None for i in ids):
@@ -937,13 +988,24 @@ class Session:
             if os.path.getsize(a['path'])>16*1024*1024: raise ModelError('MODEL_LIMIT','Project exceeds 16 MiB.')
             with open(a['path'],encoding='utf-8-sig') as fp: candidate=json.load(fp,parse_float=str,parse_constant=reject_constant)
         elif op=='import':
-            candidate=deepcopy(self.data); fmt=a['format']; unit=a.get('unit')
-            if fmt not in ('stl','obj','3mf'): unsupported('Exact STEP/IGES import is not implemented.')
-            data=mx.import_mesh(a['path'],fmt,unit); affected=a['id']
-            imported={'id':affected,'type':'mesh','name':a['name'],'spec':{'sourceFormat':fmt,'mesh':json_exact(data)}}
-            if data.get('appearance',{}).get('color') is not None:
-                imported['color']=data['appearance']['color']
-            candidate['features'].append(imported)
+            candidate=deepcopy(self.data); fmt=a['format']; unit=a.get('unit'); affected=a['id']
+            if fmt=='step':
+                if unit is not None:
+                    raise ModelError('UNSUPPORTED_FIELD','STEP files declare their own units; omit unit for STEP import.',path='unit')
+                import step_import
+                parsed=step_import.read(a['path'])
+                imported={'id':affected,'type':'imported_solid','name':a.get('name') or parsed.get('name') or affected,
+                          'spec':{'sourceFormat':'step','family':parsed['family'],'entityCount':parsed['entityCount'],
+                                  'primitives':json_exact(parsed['shape']['primitives'])}}
+                candidate['features'].append(imported)
+            elif fmt in ('stl','obj','3mf'):
+                data=mx.import_mesh(a['path'],fmt,unit)
+                imported={'id':affected,'type':'mesh','name':a['name'],'spec':{'sourceFormat':fmt,'mesh':json_exact(data)}}
+                if data.get('appearance',{}).get('color') is not None:
+                    imported['color']=data['appearance']['color']
+                candidate['features'].append(imported)
+            else:
+                raise ModelError('INVALID_FORMAT','Import supports STL, OBJ, core 3MF and a documented exact STEP subset; IGES import is not implemented.',format=fmt)
         elif op=='undo':
             if not self.undo: raise ModelError('NO_HISTORY','Nothing to undo.')
             candidate=self.undo[-1]

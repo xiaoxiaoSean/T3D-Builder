@@ -9,7 +9,10 @@ API
 ``read(path)``
     Read a UTF-8/ASCII STEP file and return
     ``{'shape': {'primitives': [...]}, 'name': str | None, 'units': 'mm',
-    'family': 'planar' | 'axial' | 'mixed', 'entityCount': int}``.
+    'family': 'planar' | 'axial', 'entityCount': int}``.  A file whose solids
+    would need a mix of planar and analytic primitives has no single native
+    body representation and raises ``UNSUPPORTED_EXACT_OPERATION`` instead of
+    reporting ``'mixed'``.
 ``read_text(text)``
     Same result for an in-memory ISO 10303-21 text (``str`` or UTF-8 bytes).
 ``supported_entities()``
@@ -1433,7 +1436,7 @@ def _edge_record(document, identifier, context):
                 'INVALID_TOPOLOGY',
                 f'{context}: the seam vertex of circle edge #{identifier} is not on its CIRCLE.',
                 entity=f'#{identifier}')
-        if any(cross(offset, circle['normal'])):
+        if dot(offset, circle['normal']) != 0:
             raise ModelError(
                 'INVALID_TOPOLOGY',
                 f'{context}: the seam vertex of circle edge #{identifier} is off the circle plane.',
@@ -2860,6 +2863,12 @@ def _validate_reconstructed(shape, document):
         error.details.setdefault('stage', 'native shape validation')
         error.details.setdefault('entityCount', len(document.entities))
         raise
+    except (KeyError, TypeError, ValueError, AttributeError, IndexError) as error:
+        raise ModelError(
+            'INVALID_TOPOLOGY',
+            f'The rebuilt shape failed native exact validation: {error}',
+            stage='native shape validation',
+            entityCount=len(document.entities)) from error
 
 
 # ---------------------------------------------------------------------------
@@ -2872,7 +2881,7 @@ def read_text(text):
     ``text`` is a ``str`` (or UTF-8 ``bytes``) containing one Part 21 exchange
     structure.  The result is
     ``{'shape': {'primitives': [...]}, 'name': str | None, 'units': 'mm',
-    'family': 'planar' | 'axial' | 'mixed', 'entityCount': int}``.
+    'family': 'planar' | 'axial', 'entityCount': int}``.
 
     All coordinates and radii are exact :class:`fractions.Fraction` values in
     millimetres and ``shape`` can be handed to ``native_topology``/``geometry``
@@ -3058,7 +3067,6 @@ _UNSUPPORTED_ENTITY_TABLE = {
     'SHELL_BASED_SURFACE_MODEL': 'surface models have no enclosed solid volume',
     'MANIFOLD_SURFACE_SHAPE_REPRESENTATION': 'surface representations are not solids',
     'MAPPED_ITEM': 'mapped/transformed items are not resolved',
-    'CLOSED_SHELL': 'a shell must belong to a MANIFOLD_SOLID_BREP/FACETED_BREP',
 }
 
 
