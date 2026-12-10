@@ -105,6 +105,46 @@ def transform_primitive(p, point, vector, reverse=False):
 
 
 def modify_box_edge(shape,s,params,kind):
+    parts=shape.get('primitives',[])
+    if len(parts)==1 and parts[0].get('type')=='affine_solid':
+        # A rigidly placed/rotated box: select edges through world topology, map
+        # them back to the local box edges, fillet locally and reapply the exact
+        # rigid transform. The rounded result inherits affine_solid semantics.
+        part=parts[0]
+        source=part.get('source',{}).get('primitives',[])
+        if part.get('determinant')!=1:
+            unsupported('Placed-box fillet/chamfer currently requires a proper rotation affine box (determinant +1).')
+        if len(source)!=1 or source[0].get('type')!='box':
+            unsupported('Exact fillet/chamfer currently supports one box, directly or under a rigid placement.')
+        base=source[0]
+        matrix=part['matrix']; translation=part['translation']
+        def map_point(point): return add(tuple(dot(row,point) for row in matrix),translation)
+        world_line=lambda a,b: line(map_point(a),map_point(b))
+        world_key=lambda a,b: hashlib.sha256(repr(json_exact(world_line(a,b))).encode()).hexdigest()[:24]
+        local_by_world={}
+        for a,b in box_edges(base):
+            local_by_world[world_key(a,b)]=(a,b)
+            local_by_world[world_key(b,a)]=(a,b)
+        import native_topology
+        native=native_topology.describe(shape,s['bodyId'])
+        available={ident:edge for edge in native['edges'] for ident in (edge['key'],edge['id'])}
+        selection=s.get('edgeIds',s.get('edgeKeys',[]))
+        if not isinstance(selection,list) or not selection or any(not isinstance(key,str) for key in selection):
+            raise ModelError('INVALID_REFERENCE','Select native line edges with edgeIds or edgeKeys.')
+        local_pairs=[]
+        for key in selection:
+            edge=available.get(key)
+            if edge is None: raise ModelError('EDGE_REFERENCE_LOST','Selected edge is absent.',edge=key)
+            pair=local_by_world.get(edge['key'])
+            if pair is None: raise ModelError('EDGE_REFERENCE_LOST','Selected edge is absent from the underlying local box.',edge=key)
+            local_pairs.append(pair)
+        if len(set(local_pairs))!=len(local_pairs):
+            raise ModelError('INVALID_REFERENCE','Duplicate edge selection.')
+        if any(a[0]!=b[0] or a[1]!=b[1] or a[2]==b[2] for a,b in local_pairs):
+            raise ModelError('UNSUPPORTED_EDGE','Placed-box fillet/chamfer currently supports the local vertical (Z) edge set only.')
+        local_keys=[hashlib.sha256(repr(json_exact(line(a,b))).encode()).hexdigest()[:24] for a,b in local_pairs]
+        rounded=modify_box_edge(primitive(base),{**s,'edgeKeys':local_keys,'edgeIds':local_keys},params,kind)
+        return affine.make(rounded,{'matrix':matrix,'translation':translation},params)
     if len(shape.get('primitives',[]))!=1 or shape['primitives'][0]['type']!='box':
         unsupported('Exact fillet/chamfer currently supports selected vertical edges of one axis-aligned box.')
     base=shape['primitives'][0]
@@ -353,8 +393,12 @@ def feature(kind,s,nodes,params):
             return affine.transform_surface(shape,transform,params)
         return affine.make(shape,transform,params)
     if kind=='chamfer':
+        shape=get('bodyId','shape')['shape']
+        parts=shape.get('primitives',[])
+        if len(parts)==1 and parts[0].get('type')=='affine_solid':
+            return modify_box_edge(shape,s,params,kind)
         import planar_chamfer
-        return planar_chamfer.make(get('bodyId','shape')['shape'],s,params)
+        return planar_chamfer.make(shape,s,params)
     if kind=='fillet':
         return modify_box_edge(get('bodyId','shape')['shape'],s,params,kind)
     if kind=='capsule': return primitive(capsule.make(s,params))
