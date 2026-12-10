@@ -1021,6 +1021,15 @@ class Session:
                           'spec':{'sourceFormat':'step','family':parsed['family'],'entityCount':parsed['entityCount'],
                                   'primitives':json_exact(parsed['shape']['primitives'])}}
                 candidate['features'].append(imported)
+            elif fmt=='iges':
+                if unit is not None:
+                    raise ModelError('UNSUPPORTED_FIELD','IGES files declare their own units; omit unit for IGES import.',path='unit')
+                import iges_import
+                parsed=iges_import.read(a['path'])
+                imported={'id':affected,'type':'imported_solid','name':a.get('name') or parsed.get('name') or affected,
+                          'spec':{'sourceFormat':'iges','family':parsed['family'],'entityCount':parsed['entityCount'],
+                                  'primitives':json_exact(parsed['shape']['primitives'])}}
+                candidate['features'].append(imported)
             elif fmt in ('stl','obj','3mf'):
                 data=mx.import_mesh(a['path'],fmt,unit)
                 imported={'id':affected,'type':'mesh','name':a['name'],'spec':{'sourceFormat':fmt,'mesh':json_exact(data)}}
@@ -1028,7 +1037,7 @@ class Session:
                     imported['color']=data['appearance']['color']
                 candidate['features'].append(imported)
             else:
-                raise ModelError('INVALID_FORMAT','Import supports STL, OBJ, core 3MF and a documented exact STEP subset; IGES import is not implemented.',format=fmt)
+                raise ModelError('INVALID_FORMAT','Import supports STL, OBJ, core 3MF and documented exact STEP/IGES subsets.',format=fmt)
         elif op=='undo':
             if not self.undo: raise ModelError('NO_HISTORY','Nothing to undo.')
             candidate=self.undo[-1]

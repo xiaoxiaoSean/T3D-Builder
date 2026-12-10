@@ -345,7 +345,10 @@ def _wrap_parameter_text(text, width):
     length = len(text)
     while length - start > width:
         limit = start + width
-        cut = text.rfind(',', start + 1, limit + 1)
+        # Keep the cut strictly before the width boundary: a delimiter at
+        # ``limit`` itself would make the chunk width+1 and break the 80-column
+        # record contract. Python's end index is exclusive, so search to limit.
+        cut = text.rfind(',', start + 1, limit)
         if cut <= start:
             cut = limit
         else:

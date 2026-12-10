@@ -12,7 +12,7 @@
 | CAD-06 | 钣金、焊件、模具、布线 | 未完成 | 钣金展开/折弯、切割清单、分型/型芯型腔、管路设计 |
 | ASM-01 | 装配与配置 | 层级、复用、精确摆放、固定/框架对齐/带确定滚转基准的同轴配合、基础 BOM、按实例导出、平面单元实体干涉 | 一般约束配合、旋转自由度求解、配置、上下文引用、运动、爆炸、通用干涉检查 |
 | QA-01 | 测量与空间查询 | 部分精确原生查询（含不穿端盖的斜圆柱椭圆截面）、密度与符号质量；网格包围盒、面积、顶点距离和定向体积积分 | 通用截面／投影、最近距离、实体容积证明、惯性张量等质量属性 |
-| EX-01 | 中立格式交换 | STL 输入输出、三角 OBJ 输入和彩色 OBJ/MTL 输出、Core 3MF 彩色多零件输出与层级几何输入、`.t3bp` 与选件子集、STEP 精确子集导入与导出（平面/轴向原生实体，part 或单 occurrence 装配坐标）、IGES 5.3 导出（同族、水密 B-rep） | OBJ 材质导入、完整 3MF、通用 DXF、PDF 与 AP242 PMI、IGES 导入 |
+| EX-01 | 中立格式交换 | STL 输入输出、三角 OBJ 输入和彩色 OBJ/MTL 输出、Core 3MF 彩色多零件输出与层级几何输入、`.t3bp` 与选件子集、STEP 精确子集导入与导出（平面/轴向原生实体，part 或单 occurrence 装配坐标）、IGES 5.3 导入与导出（同族、水密 B-rep、精确单位换算） | OBJ 材质导入、完整 3MF、通用 DXF、PDF 与 AP242 PMI、多体装配 STEP/IGES |
 | LIB-01 | 螺纹 | 精确 ISO 724 / ISO 68-1 公制螺纹基本尺寸数据（粗牙 M1–M64、细牙子集；√3 量以精确符号节点给出，来源 URL/检索日期记录）已接入 `list_standard_threads`/`get_thread_spec`/`get_thread_profile`；真实螺旋实体、ISO 965 公差与标注仍待完成 | 对照标准的牙型、真实螺旋几何、内／外牙、旋向、标注 |
 | LIB-02 | 机械标准件 | 可插入精确包络已接入：HIWIN MGN12C/H 滑块、MGN12 导轨、ISO 286 h6/h7 光轴、参数化惰轮/滑轮；轴承 623–626/608 为 reference-only；`describe_standard_part` 记录尺寸来源与未核对项。厂商真实 B-rep/滚道沟槽、料号精度/预压/密封后缀仍待完成 | 厂家料号、修订及关键尺寸复核；线轨、滑块、光轴和惰轮 |
 | DOC-01 | 工程图与 MBD | 支持部分关联截面、投影及无舍入 DXF | 关联视图、剖视、尺寸、公差语义、BOM 表和导出 |
@@ -119,7 +119,7 @@
 | J | 脚本组合 | P2 | 已接入声明式条件和循环，一次原子提交 |
 | K | 网格导入 | P1 | STL、三角 OBJ、Core 3MF 层级几何已有；OBJ 的 MTL Kd 与 Core 3MF base-material、逐面材质、逐三角显示及 OBJ/3MF 导出已接入，纹理及 Core base-material 之外的外观待完成 |
 | K | 网格导出 | P0 | STL、OBJ/MTL、彩色 Core 3MF 与选件坐标输出已有 |
-| K | STEP 与 IGES | P1 | STEP 导出已支持单个平面或轴向实体（AP214 MANIFOLD_SOLID_BREP、mm、精确有限十进制、确定性 seam；part 坐标或单个 occurrence 的装配坐标经精确刚体变换）；STEP 导入已支持文档化精确子集（平面与轴向 B-rep，精确十进制解析与显式单位，重建为可编辑原生实体；球/环面/样条/圆弧/平面孔/装配等结构化失败）；IGES 导出首版已接入（IGES 5.3 ASCII，186/514/510/508/504/502 水密 B-rep、190/192/194 解析面、110/100 边、mm 单位标志 2、确定性编号；part 或单 occurrence 装配坐标，其他族/多实体/非有限十进制显式报错）；IGES 导入、多体装配/特征历史导入仍待完成 |
+| K | STEP 与 IGES | P1 | STEP 导出已支持单个平面或轴向实体（AP214 MANIFOLD_SOLID_BREP、mm、精确有限十进制、确定性 seam；part 坐标或单个 occurrence 的装配坐标经精确刚体变换）；STEP 导入已支持文档化精确子集（平面与轴向 B-rep，精确十进制解析与显式单位，重建为可编辑原生实体；球/环面/样条/圆弧/平面孔/装配等结构化失败）；IGES 导出与导入均已接入（IGES 5.3，186/514/510/508/504/502 水密 B-rep、190/192/194 解析面、110/100 边、124 刚性变换、mm 单位标志、确定性编号；导出支持 part 或单 occurrence 装配坐标，导入精确十进制与显式单位换算，其他族/多体/非有限十进制/开放壳显式报错）；多体装配与特征历史导入仍待完成 |
 | K | 工程图 | P2 | 部分，关联限定投影截面、无舍入 DXF 与无栅格化 SVG 已有，复杂尺寸标注、表格和 MBD/PMI 待完成 |
 | K | 原生保存 | P0 | `.t3bp` 完整特征历史、另存和装配选件子集已有 |
 
@@ -197,7 +197,7 @@
 - 本轮 K 域 STEP 导入：新增 `step_import.py` 精确子集解析与重建（平面 box/凸 polyhedron/prism、轴向 cylinder/空心 cylinder/frustum/cone；精确十进制、显式单位、严格拓扑校验、不支持项结构化失败），`import_model(format="step")` 将结果作为可编辑 `imported_solid` 原生实体嵌入项目并可参与测量/查询/布尔/装配/再导出。同时 STEP 导出扩展为 part 坐标或单个 occurrence 装配坐标（新增 `geometry.rigid_shape` 精确刚体 primitive 映射；多实体/多装配仍显式失败）。
 - 本轮 G 域拓扑：`native_topology.describe` 支持展开行列式 +1 的刚体 `affine_solid`（平移/旋转后的平面与轴向实体可继续做 list_topology/query_topology/validate_geometry）；缩放、剪切、镜像与混合仿射仍显式不支持。
 - 本轮 B 域 CSG 质量属性：精确 enclosure 包围盒证明操作数分离时，并集按精确有理/符号合成体积、质心、二阶矩与惯性张量，差集返回左操作数属性（`measureStatus: exact-partial`）；重叠 CSG 仍显式不支持。写入取消（未确认提交前回收 worker 并从检查点恢复）与项目保存原子替换同步接入。
-- 本轮 K 域 IGES 导出：新增 `iges_exchange.py`，对平面/轴向原生实体输出 IGES 5.3 ASCII（Start/Global/DE/PD/Terminate、mm 单位标志 2、186/514/510/508/504/502 水密 B-rep、190/192/194 解析面、110/100 边、124 局部变换、确定性编号、精确有限十进制；part 或单 occurrence 装配坐标）；`export_model(format="iges")` 已接入，其他族/多实体/非有限十进制显式报错，IGES 导入仍待实现。
+- 本轮 K 域 IGES 导出：新增 `iges_exchange.py`，对平面/轴向原生实体输出 IGES 5.3 ASCII（Start/Global/DE/PD/Terminate、mm 单位标志 2、186/514/510/508/504/502 水密 B-rep、190/192/194 解析面、110/100 边、124 局部变换、确定性编号、精确有限十进制；part 或单 occurrence 装配坐标）；`export_model(format="iges")` 已接入，其他族/多实体/非有限十进制显式报错。随后新增 `iges_import.py`（4136 行）并接入 `import_model(format="iges")`：解析同一 IGES 5.3 子集与显式单位，精确重建平面/轴向原生实体，开放壳/混合解析体/非刚性变换/不支持实体结构化失败且无部分导入；同时修复导出参数换行边界（分隔符恰好落在宽度边界会产生 81 列记录）。
 - 审阅保留的已知保守项：合并依赖图三份文档并集导致旧依赖仍可能保守冲突；被删除／被抑制消费者的消费源保护偏保守；stale 合并把客户端自身结构错误报为 WRITE_CONFLICT；undo/redo 后旧基线记录偏保守；90 秒硬超时强杀写进程可能遗留临时文件；每次快照读对整份文档做序列化与哈希。
 - 本轮静态检查：63 个 Python 文件 AST／符号表检查、44 个内核模块跨模块符号检查、93 个 MCP 工具名与操作名核对、C# 与 Python 读写／合并白名单比对、全部 JSON 示例与 6 个 XML 文件解析、6 个 C# 源文件 Roslyn 语法树检查、空白与 `git diff --check`。除 `App.xaml` 既有行尾空格外无新增问题。
 - 未运行测试、构建、应用或模型示例；上述新增与修复仍只有静态证据。
