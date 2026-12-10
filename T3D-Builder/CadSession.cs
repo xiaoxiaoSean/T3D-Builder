@@ -302,10 +302,13 @@ internal sealed class CadSession : IDisposable
             try { Activity?.Invoke(op); } catch { /* activity observers are advisory */ }
             Volatile.Write(ref _activeOperation, op);
             Volatile.Write(ref _activeStarted, Stopwatch.GetTimestamp());
-            // Once a transaction enters the worker, finish its commit even if the client disconnects.
+            // Cancelling before the worker commits discards the process; the next
+            // call restores the last committed checkpoint, so no partial write or
+            // half-advanced host revision can survive. A completed commit is
+            // acknowledged atomically or replayed on retry.
             var output = mergeBase is { } baseline
-                ? await _kernel.Call("merge_write", new { baseData = baseline, operation = op, args }).ConfigureAwait(false)
-                : await _kernel.Call(op, args).ConfigureAwait(false);
+                ? await _kernel.Call("merge_write", new { baseData = baseline, operation = op, args }, ct).ConfigureAwait(false)
+                : await _kernel.Call(op, args, ct).ConfigureAwait(false);
             if (commits)
             {
                 bool changed = !output.TryGetProperty("changed", out var change) || change.GetBoolean();

@@ -1140,7 +1140,12 @@ class Session:
     def save(self,path,data=None):
         data=json.dumps(self.data if data is None else data,ensure_ascii=False,allow_nan=False,separators=(',',':')).encode('utf-8')
         if len(data)>16*1024*1024: raise ModelError('MODEL_LIMIT','Project exceeds 16 MiB.')
-        with open(path,'wb') as f: f.write(data)
+        fd,tmp=tempfile.mkstemp(prefix='.t3d-project-',suffix='.tmp',dir=os.path.dirname(path))
+        try:
+            with os.fdopen(fd,'wb') as file: file.write(data); file.flush(); os.fsync(file.fileno())
+            os.replace(tmp,path)
+        finally:
+            if os.path.exists(tmp): os.unlink(tmp)
     @staticmethod
     def write(path,write):
         fd,tmp=tempfile.mkstemp(prefix='.t3d-',suffix='.tmp',dir=os.path.dirname(path)); os.close(fd)

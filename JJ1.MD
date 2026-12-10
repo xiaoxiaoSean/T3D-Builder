@@ -498,6 +498,7 @@
 - STEP 装配坐标导出（K-P1 增量）：新增 `geometry.rigid_shape`，按精确正交标架映射支持的平面/轴向原生 primitive（box→polyhedron、polyhedron/prism 点映射、cylinder/frustum/cone 保留半径高度并旋转 start/end 与轴框架）；`export_model(format="step")` 现在支持 part 坐标或单个 occurrence 的 assembly 坐标，多实体/多装配仍显式报错。`tests/test_step_export.py` 增加刚体变换导出断言。
 - 刚体仿射体原生拓扑（G-P0 增量）：`native_topology.describe` 现在把行列式 +1 的刚体 `affine_solid` 展开为底层平面/轴向原生 primitive（box/polyhedron 单元点映射、prism 框架映射、cylinder/frustum/cone 端点与轴框架旋转、ellipsoid/torus 框架旋转），从而 `list_topology`/`query_topology`/`validate_geometry` 可在平移与旋转后的实体上工作；缩放、剪切、镜像仿射体与混合仿射/直接 primitive 仍明确报错。新增 `tests/test_affine_topology.py`。
 - 刚体放置箱体的精确倒圆/倒角（B-P0 增量）：`modify_box_edge` 与 `chamfer` 分支识别行列式 +1 的 affine box，通过世界拓扑把选中边键映射回局部箱体边（双向方向匹配），在局部坐标执行既有精确倒圆/倒角后重套用同一精确仿射放置；镜像/缩放放置、非局部 Z 边与其他变换平面体仍显式报错。新增 `tests/test_affine_fillet.py`。
+- 写入取消与保存原子性（I-P1 增量）：宿主把 MCP 取消令牌传入内核调用；在提交被确认前取消会回收内核工作进程，下一次请求从上次提交检查点恢复，不会产生半提交版本（已完成提交仍原子或幂等重放）。`Session.save` 改为临时文件 + `os.replace` 原子写入。能力文档、`get_operation_status` 描述、README 并发说明与台账同步。
 
 ### 11.3 本轮静态检查
 

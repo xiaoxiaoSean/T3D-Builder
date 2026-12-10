@@ -238,6 +238,6 @@ MCP 写入同时传当前 `documentId` 与 `expectedRevision`。`deferRebuild=tr
 
 写入支持保守的独立写合并：当 `expectedRevision` 早于当前版本时，`add`、`edit_feature`、`edit_sketch`、`delete_feature`、`suppress_feature`、`set_color`、`set_material`、`set_parameters` 及由它们组成的 `batch` 会以宿主保留的基线做三方合并，冲突时返回 `WRITE_CONFLICT` 和 `conflictingIds`/`parameterNames`；成功的合并结果带 `mergedFromRevision`。`reorder_feature`、`rollback_feature`、`array`、`script`、文件操作、撤销重做和装配放置仍要求当前版本。仅改名称或颜色的写不会因参数或几何并发而冲突。相同封包的重复写入若仍以首次提交前的版本重试，会重放已提交的响应（`idempotent replay`），不会产生第二个版本、特征或撤销节点。
 
-读取响应为 `{documentId, revision, result}`（`get_document_state` 除外，返回状态本身）；写响应为 `{state, affectedId, affectedIds, geometry, changed, buildStats, mergedFromRevision}`。长操作期间可并行调用 `get_operation_status`：它不占用写入门，返回当前运行的串行写入、已用毫秒、草稿状态与读取槽位占用；排队中的 MCP 写可通过断开连接取消，已进入内核的提交会原子完成。
+读取响应为 `{documentId, revision, result}`（`get_document_state` 除外，返回状态本身）；写响应为 `{state, affectedId, affectedIds, geometry, changed, buildStats, mergedFromRevision}`。长操作期间可并行调用 `get_operation_status`：它不占用写入门，返回当前运行的串行写入、已用毫秒、草稿状态与读取槽位占用；MCP 请求可通过断开连接取消——排队写入不触碰文档，已进入内核的构建在提交被确认前取消时会回收工作进程，下一次请求从上次提交的检查点恢复，因此不会留下半提交版本；已完成的提交是原子的，相同版本重试会重放响应。项目保存同样使用临时文件加原子替换写入。
 
 这些入口已接入源码，检查继续限定为静态分析；合并语义的运行验证仍未执行。
