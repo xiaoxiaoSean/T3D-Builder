@@ -74,6 +74,75 @@ def _overlap_2d(first, second):
     return True
 
 
+def _cell_edges(cell):
+    directions = []
+    for face in cell['faces']:
+        for index in range(len(face)):
+            edge = sub(face[(index + 1) % len(face)], face[index])
+            if edge != (0, 0, 0):
+                directions.append(edge)
+    return directions
+
+
+def _extent_on_axis(cell, axis):
+    values = [dot(point, axis) for face in cell['faces'] for point in face]
+    return min(values), max(values)
+
+
+def _planar_cells(shape):
+    """Convex cells of a planar solid shape, or None when the family is unsupported."""
+    import polyhedron
+    cells = []
+    for part in shape.get('primitives', []):
+        if not isinstance(part, dict) or part.get('type') not in ('box', 'polyhedron', 'prism'):
+            return None
+        try:
+            cells.extend(polyhedron.from_primitive(part))
+        except ModelError:
+            return None
+    return cells
+
+
+def _cells_overlap(first, second):
+    """Exact convex-polytope separating-axis test; True only when interiors overlap."""
+    axes = []
+    for cell in (first, second):
+        for face in cell['faces']:
+            normal = cross(sub(face[1], face[0]), sub(face[2], face[0]))
+            if normal != (0, 0, 0):
+                axes.append(normal)
+    for first_edge in _cell_edges(first):
+        for second_edge in _cell_edges(second):
+            axis = cross(first_edge, second_edge)
+            if axis != (0, 0, 0):
+                axes.append(axis)
+    if len(axes) > 4096:
+        raise ModelError('MODEL_LIMIT', 'Self-intersection analysis exceeded the separating-axis budget.',
+                         axes=len(axes))
+    for axis in axes:
+        first_low, first_high = _extent_on_axis(first, axis)
+        second_low, second_high = _extent_on_axis(second, axis)
+        if first_high <= second_low or second_high <= first_low:
+            return False
+    return True
+
+
+def _self_intersection_cells(shape, limit=64):
+    """Overlapping convex cell pairs for a planar body, or None when unsupported."""
+    cells = _planar_cells(shape)
+    if cells is None:
+        return None
+    if len(cells) > limit:
+        return None
+    overlaps = []
+    for first_index in range(len(cells)):
+        for second_index in range(first_index + 1, len(cells)):
+            if _cells_overlap(cells[first_index], cells[second_index]):
+                overlaps.append({'firstCellIndex': first_index, 'secondCellIndex': second_index,
+                                 'proof': 'no separating axis exists between the two convex cells'})
+    return overlaps
+
+
 def _thin_walls(shape, threshold):
     """Exact opposite-face pairs closer than ``threshold`` with overlapping projections."""
     faces = _face_planes(shape)
@@ -605,11 +674,12 @@ def model_consistency(doc, built, minWallMm=None):
 
     Detects duplicate bodies (identical exact shape), zero-volume solids,
     unfilled or open shells, surface patches that no other feature references
-    (dangling-sheet candidates) and, when an exact ``minWallMm`` threshold is
-    supplied, thin walls between opposite parallel convex faces of planar solids
-    (box/polyhedron/prism cells). Self-intersections and undercuts need a general
-    geometric analysis and stay explicitly unsupported. The scan never uses
-    display tessellation for a decision.
+    (dangling-sheet candidates), exact self-intersection for planar convex cell
+    unions (overlapping cell interiors are reported with cell indices), and, when
+    an exact ``minWallMm`` threshold is supplied, thin walls between opposite
+    parallel convex faces of planar solids (box/polyhedron/prism cells).
+    Undercuts need a general visibility analysis and stay explicitly unsupported.
+    The scan never uses display tessellation for a decision.
     """
     active = built['active']
     groups = {}
@@ -664,6 +734,23 @@ def model_consistency(doc, built, minWallMm=None):
     for feature in doc['features']:
         referenced.update(_strings(feature.get('spec', {})))
     dangling = [ident for ident in surfaces if ident not in referenced]
+    self_intersections = []
+    self_unverified = []
+    for ident, shape in active.items():
+        kinds = {part['type'] for part in shape['primitives']}
+        if kinds & {'surface_shell', 'exact_surface'} or any(
+                part['type'] not in ('box', 'polyhedron', 'prism') for part in shape['primitives']):
+            self_unverified.append(ident)
+            continue
+        try:
+            overlaps = _self_intersection_cells(shape)
+        except ModelError:
+            self_unverified.append(ident)
+            continue
+        if overlaps is None:
+            self_unverified.append(ident)
+            continue
+        self_intersections.extend({'bodyId': ident, **overlap} for overlap in overlaps)
     checks = {
         'duplicateBodies': {'state': 'failed' if duplicates else 'passed', 'groups': duplicates,
                             'proof': 'identical canonical exact shape fingerprint'},
@@ -683,7 +770,13 @@ def model_consistency(doc, built, minWallMm=None):
                       'message': 'Pass an exact positive minWallMm to enable thin-wall analysis on planar solids.'}
                      if minWallMm is None else
                      {'state': 'passed', 'walls': [], 'thresholdMm': thin_threshold}),
-        'selfIntersection': {'state': 'unsupported', 'message': 'General cross-face self-intersection requires curved B-rep intersection.'},
+        'selfIntersection': ({'state': 'failed', 'overlaps': self_intersections,
+                              'unverifiedBodies': self_unverified}
+                             if self_intersections else
+                             {'state': 'unverified', 'overlaps': [], 'unverifiedBodies': self_unverified,
+                              'message': 'Self-intersection analysis currently covers convex cell unions of planar solids; other bodies are unverified.'}
+                             if self_unverified else
+                             {'state': 'passed', 'overlaps': []}),
         'undercut': {'state': 'unsupported', 'message': 'Undercut detection requires directional visibility analysis.'},
     }
     status = ('failed' if any(check['state'] == 'failed' for check in checks.values())

@@ -63,7 +63,7 @@ dotnet build T3D-Builder.slnx
 
 ## AI 功能发现和新增查询
 
-连接后先读 `get_modeling_guide`、`get_modeling_capabilities` 和 `get_document_state`。能力清单区分已实现、几何限制和尚未实现的操作。`check_assembly_interference` 对箱体、直棱柱和凸多面体实例精确计算交叠体积、接触状态和最近距离，支持有理正交旋转。`check_model_consistency` 扫描全部活动几何：重复体（相同精确形状指纹）、精确零体积体、开放壳与未被其他特征引用的零厚度片体候选；传入精确正数 `minWallMm` 时，对凸面平面实体（box/polyhedron/prism）检测相对平行且投影重叠的薄壁面对，按精确间隙比较给出 `thinWall` 结果（分离距离可能以精确有理数或平方证据表示），其他族 unverified；自交与倒扣显式未实现。
+连接后先读 `get_modeling_guide`、`get_modeling_capabilities` 和 `get_document_state`。能力清单区分已实现、几何限制和尚未实现的操作。`check_assembly_interference` 对箱体、直棱柱和凸多面体实例精确计算交叠体积、接触状态和最近距离，支持有理正交旋转。`check_model_consistency` 扫描全部活动几何：重复体（相同精确形状指纹）、精确零体积体、开放壳与未被其他特征引用的零厚度片体候选；对平面凸单元并集按分离轴精确检测自交（重叠单元内部，报告单元索引），其他族 unverified；传入精确正数 `minWallMm` 时，对凸面平面实体（box/polyhedron/prism）检测相对平行且投影重叠的薄壁面对，按精确间隙比较给出 `thinWall` 结果（分离距离可能以精确有理数或平方证据表示），其他族 unverified；倒扣仍显式未实现。
 
 `create_drawing_view` 保存对实体与平面的关联；用 `get_drawing_view` 取矢量，或 `export_drawing_dxf` 导出支持的线、圆和点。遇到不能以有限十进制保存的值拒绝导出，不舍入。`list_catalog_interfaces` 只返回核对过的厂家名义尺寸，不表示已经提供可插入实体。
 

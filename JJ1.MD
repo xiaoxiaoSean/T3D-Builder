@@ -504,6 +504,7 @@
 - 实体切割扩展（B-P1 增量）：`split_body` 除按基准面分割外，新增 `toolId` 指定的另一精确平面实体切割（`keep: inside|outside`），直接使用精确多面体布尔交集/差集，保留刀具、只消耗被切实体；空结果原子拒绝，混合曲面族显式不支持。MCP 描述与示例、README、台账与新增 `tests/test_boolean_split.py` 同步。
 - IGES 导出（K-P1 增量）：新增 `Kernel/iges_exchange.py`（1435 行）：对平面/轴向原生实体输出 IGES 5.3 ASCII（Start/Global/Directory Entry/Parameter Data/Terminate，80 列记录与引用校验；mm 单位标志 2；186/514/510/508/504/502 水密 B-rep；190/192/194 解析面；110/100 边，整圆 form 0；124 局部变换；确定性编号；精确有限十进制，194 半角为文档化 REAL 例外）。`export_model(format="iges")` 接入 part 或单 occurrence 装配坐标；其他族/多实体/非有限十进制显式报错，IGES 导入仍待实现。MCP 描述与示例、能力清单、README、台账与新增 `tests/test_iges_export.py` 同步。
 - IGES 导入（K-P1 增量）：新增 `Kernel/iges_import.py`（4136 行）：解析同一 IGES 5.3 子集的五段结构、80 列记录、Hollerith、DE/PD 指针与实体引用，按单位标志精确换算到 mm（1/2/4/5/6/7/8/9/10/11），十进制精确转 Fraction；从 186/514/510/508/504/502 拓扑与 190/192/194 解析面/110/100 边/124 刚性变换重建平面（box/凸 polyhedron/prism/多个分离平面分量）与轴向（cylinder/空心 cylinder/frustum/cone）原生实体，并经 native topology 可重建闸门；开放壳、非刚性变换、混合解析体、面片文件与不支持实体结构化失败且无部分导入。`import_model(format="iges")` 已接入（拒绝显式 unit，IGES 自带单位）。同时修复导出器参数换行边界 off-by-one（分隔符恰在宽度边界会产生 81 列记录）。MCP 描述、README、台账与新增 `tests/test_iges_import.py` 同步。
+- 自交一致性检测（B-P1 增量）：`check_model_consistency` 的 `selfIntersection` 现对 box/polyhedron/prism 凸单元并集按精确分离轴（面法线与边叉积轴）检测内部重叠，报告重叠单元索引与证明依据；相接触（仅共享面/边）不误报；其他族标记 unverified。under cut 仍显式未实现。MCP 描述、能力清单、README、台账与 `tests/test_consistency.py` 同步。
 
 ### 11.3 本轮静态检查
 

@@ -80,6 +80,32 @@ class ModelConsistency(unittest.TestCase):
         self.assertEqual(result['checks']['thinWall']['state'], 'unverified')
         self.assertEqual(result['checks']['thinWall']['unverifiedBodies'], ['curved'])
 
+    def test_self_intersection_flags_only_overlapping_cell_interiors(self):
+        overlapping = {'primitives': [
+            {'type': 'box', 'min': (Q(0), Q(0), Q(0)), 'max': (Q(2), Q(2), Q(2))},
+            {'type': 'box', 'min': (Q(1), Q(1), Q(1)), 'max': (Q(3), Q(3), Q(3))}]}
+        result = geometry_validation.model_consistency({'features': []}, {'active': {'overlap': overlapping}})
+        self.assertEqual(result['checks']['selfIntersection']['state'], 'failed')
+        overlaps = result['checks']['selfIntersection']['overlaps']
+        self.assertEqual((overlaps[0]['firstCellIndex'], overlaps[0]['secondCellIndex']), (0, 1))
+        touching = {'primitives': [
+            {'type': 'box', 'min': (Q(0), Q(0), Q(0)), 'max': (Q(1), Q(1), Q(1))},
+            {'type': 'box', 'min': (Q(1), Q(0), Q(0)), 'max': (Q(2), Q(1), Q(1))}]}
+        clean = geometry_validation.model_consistency({'features': []}, {'active': {'touch': touching}})
+        self.assertEqual(clean['checks']['selfIntersection']['state'], 'passed')
+        self.assertEqual(clean['checks']['selfIntersection']['overlaps'], [])
+
+    def test_self_intersection_marks_curved_bodies_unverified(self):
+        curved = {'primitives': [{'type': 'ellipsoid', 'center': (Q(0), Q(0), Q(0)),
+                                  'radii': (Q(1), Q(2), Q(3)),
+                                  'frame': {'origin': (Q(0), Q(0), Q(0)),
+                                            'xAxis': (Q(1), Q(0), Q(0)),
+                                            'yAxis': (Q(0), Q(1), Q(0)),
+                                            'normal': (Q(0), Q(0), Q(1))}}]}
+        result = geometry_validation.model_consistency({'features': []}, {'active': {'curved': curved}})
+        self.assertEqual(result['checks']['selfIntersection']['state'], 'unverified')
+        self.assertEqual(result['checks']['selfIntersection']['unverifiedBodies'], ['curved'])
+
     def test_clean_model_is_passed_or_unverified_only_by_unsupported_checks(self):
         built = {'active': {'a': box()}}
         result = geometry_validation.model_consistency({'features': []}, built)
