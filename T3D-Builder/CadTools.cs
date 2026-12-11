@@ -9,8 +9,11 @@ namespace T3D_Builder;
 internal sealed record McpModel(CadSession Session)
 {
     private int _active = 1;
+    private int _steps;
     public bool IsActive => Volatile.Read(ref _active) == 1;
     public void Invalidate() => Volatile.Write(ref _active, 0);
+    /// <summary>Server-generation-scoped tool-step counter (tools may be per-request).</summary>
+    public int NextStep() => Interlocked.Increment(ref _steps);
 }
 
 [McpServerToolType]
@@ -18,14 +21,52 @@ internal sealed class CadTools(McpModel model)
 {
     public const string Instructions = "You are connected to T3D-Builder. Call get_modeling_guide, get_modeling_capabilities, surface_modeling_guide and get_document_state before modeling. " +
         "Use millimetres, degrees and right-handed coordinates. Placement and datum frames accept approximate rational axes and are normalized onto exact rational orthonormal frames; omit xAxis to let the kernel select a deterministic in-plane axis, and read adjusted/effective axis fields back. Feature references accept stable IDs or unique feature names; ambiguous names return candidateIds. Renaming preserves existing stable references. Use solidIds for volume/Boolean tasks; surfaceIds are zero-thickness construction patches. Fill with extrude, sew_surfaces(asSolid:true) or thicken_surface and verify geometry.geometryKind=solid. Build explicitly constrained sketches and parameterized features. Open-top concave polygon shells can use shell_profile; query their exact boundary loops before sewing or capping. For character or appearance-led models, do not merely stack primitive solids: design curves and surface patches first. Read surface_modeling_guide for curve/surface workflows. " +
-        "Use apply_transaction for related edits to rebuild and commit once. deferRebuild registers a draft. Rebuild or discard it before querying the draft geometry; explicit expectedRevision reads can still inspect the committed snapshot. Unchanged edits do not advance revision. After each edit use the returned documentId/revision. Read operations pin an immutable committed snapshot and may select an earlier expectedRevision within the current document session. Opening or creating a document replaces that history. Concurrent reads use independent workers; writes commit serially. After each meaningful change, repeatedly inspect the latest revision with get_document_state, query_plane, query_space, list_topology and measure; compare the measured geometry with the user's requested dimensions and shape. Correct discrepancies by editing parameters/sketches/features, rebuild, and query again. Finish only once the current revision meets the user's verifiable requirements; report any remaining ambiguity or unmet requirement. For visual forms, prefer designed curves and NURBS patches over stacked primitives. Re-query and refine control points against the requested silhouette. Geometry verification uses vector/numeric JSON. Use get_view_snapshot when an image is explicitly needed to inspect appearance; its PNG is presentation-only and dimensions must be checked through exact queries.";
+        "Use apply_transaction for related edits to rebuild and commit once. deferRebuild registers a draft. Rebuild or discard it before querying the draft geometry; explicit expectedRevision reads can still inspect the committed snapshot. Unchanged edits do not advance revision. After each edit use the returned documentId/revision. Read operations pin an immutable committed snapshot and may select an earlier expectedRevision within the current document session. Opening or creating a document replaces that history. Concurrent reads use independent workers; writes commit serially. After each meaningful change, repeatedly inspect the latest revision with get_document_state, query_plane, query_space, list_topology and measure; compare the measured geometry with the user's requested dimensions and shape. Correct discrepancies by editing parameters/sketches/features, rebuild, and query again. Finish only once the current revision meets the user's verifiable requirements; report any remaining ambiguity or unmet requirement. For visual forms, prefer designed curves and NURBS patches over stacked primitives. Re-query and refine control points against the requested silhouette. Geometry verification uses vector/numeric JSON. Use get_view_snapshot when an image is explicitly needed to inspect appearance; its PNG is presentation-only and dimensions must be checked through exact queries. A project-scoped FDM friendly mode is reported in get_modeling_guide/get_modeling_capabilities as fdmMode and repeated in every 10th tool response; when it is enabled, follow the FDM printability guidance in that field and actively avoid bridges, unsupported overhangs and other structures that are hostile to FDM printing.";
     private const string Revision = "Expected current revision for writes; reads may select any committed revision retained in this document session.";
     private const string Doc = "Current documentId from get_document_state.";
-
-    private static CallToolResult Response(object value, bool error = false)
+    private const string FdmGuidanceOn = "本模型为 FDM 3D 打印设计：Z 轴向上为打印方向，请优先按“可直接落地打印”的方式建模，并尽量减少支撑、桥接与悬垂。具体要求：\n" +
+        "1. 悬垂面与竖直方向夹角尽量 ≤45°；超过 45° 的悬垂面会需要支撑。必须存在时缩短跨度、加 45° 倒角/大圆角过渡，或把大悬垂面朝下贴床、拆成可翻转打印的分件。\n" +
+        "2. 避免桥接；必须桥接时跨度尽量 ≤10 mm，两端要有实体锚固，桥面下方不要有封闭空腔或需要支撑的大平面。\n" +
+        "3. 模型姿态要合适：优先让最大、最平的平面贴床，减少支撑与翘曲；避免点接触/线接触床面，避免悬空小岛和从床面长出的孤立细柱。\n" +
+        "4. 最小壁厚建议 ≥0.8 mm（0.4 mm 喷嘴至少 2 条线宽），结构件建议 1.2–2.0 mm；避免 0.4 mm 以下的薄片、薄膜和单层壁。\n" +
+        "5. 最小特征尺寸 ≥0.4 mm；细柱、细轴、卡扣等受力细长特征直径建议 ≥1.5–2 mm。\n" +
+        "6. 内角、台阶和受力过渡处加圆角（R≥0.5–1 mm）以减少应力集中；避免尖锐内角和突然截面变化。\n" +
+        "7. 水平孔优先做成泪滴形/椭圆形，或把孔轴线竖直方向布置；孔径建议 ≥1 mm，深孔注意桥接与排料。\n" +
+        "8. 避免大块实心厚壁（>4–5 mm）造成收缩翘曲；改用 2–3 圈壁厚+15–25% 填充的可打印薄壁、加强筋结构，加强筋厚度 0.8–1.2 mm 且根部加圆角。\n" +
+        "9. 活动/配合件预留 FDM 间隙：滑动配合 0.3–0.5 mm，转动/卡扣 0.2–0.4 mm；孔径可按材料收缩补偿 0.1–0.2 mm，避免 0.1 mm 以下配合间隙。\n" +
+        "10. 螺纹优先用热熔螺母、自攻螺丝或打印后攻丝；不要设计 FDM 精度无法保证的精细小螺距螺纹。\n" +
+        "11. 底面保持单一大平面贴床；大面积薄板要防止翘曲（加圆角、开槽或拆分），避免点/线支撑整体。\n" +
+        "12. 尽量避免封闭空腔和内部悬空面；必须封闭时预留排料/排气孔，并保证内部不需要支撑。\n" +
+        "13. 文字/浮雕：凸起或凹陷深度 0.4–0.6 mm，笔画宽度 ≥0.8 mm，避免 0.4 mm 以下细线。\n" +
+        "14. 需要支撑时优先改姿态、加 45° 倒角、拆件，或把支撑面放到易去除、非外观、非配合面；不要让支撑落在精密配合面或薄壁区域。\n" +
+        "15. 输出前检查：模型应为闭合实体，无零厚度面、无自交、无悬空片体；用 check_model_consistency、validate_geometry、measure 核对壁厚、间隙与体积。\n" +
+        "如与用户明确要求冲突，先说明 FDM 限制并给出可打印替代方案，不要默默设计不可打印结构。";
+    private const string FdmGuidanceOff = "本模型可以自由设计，无需考虑 FDM 3D 打印。";
+    private bool FdmEnabled => model.Session.State.FdmFriendly;
+    private object FdmMode() => new
     {
-        var json = CadSession.Element(value);
+        enabled = FdmEnabled,
+        projectScoped = true,
+        guidance = FdmEnabled ? FdmGuidanceOn : FdmGuidanceOff,
+        cadence = "每执行 10 个工具步骤重复一次；状态随 .t3bp 项目保存"
+    };
+
+    private CallToolResult Response(object value, bool error = false)
+    {
+        int step = model.NextStep();
+        object payload = step % 10 == 0 ? WithFdmHints(value) : value;
+        var json = CadSession.Element(payload);
         return new() { IsError = error, StructuredContent = json, Content = [new TextContentBlock { Text = json.GetRawText() }] };
+    }
+
+    private object WithFdmHints(object value)
+    {
+        var element = value is JsonElement existing ? existing : CadSession.Element(value);
+        if (element.ValueKind != JsonValueKind.Object) return value;
+        var fields = new Dictionary<string, object?>();
+        foreach (var property in element.EnumerateObject()) fields[property.Name] = property.Value;
+        fields["fdmMode"] = FdmMode();
+        return fields;
     }
     private async Task<CallToolResult> Run(string op, object args, Guid documentId, long? revision, CancellationToken ct)
     {
@@ -38,10 +79,10 @@ internal sealed class CadTools(McpModel model)
         Run("add", new { id = Guid.NewGuid().ToString("N"), name = name ?? kind, type = kind, spec }, doc, rev, ct);
 
     [McpServerTool(Name = "get_modeling_guide", ReadOnly = true, OpenWorld = false)]
-    [Description("Read before modeling: tools, input examples, coordinates, supported geometry and workflow, including the explicit presentation snapshot tool.")]
+    [Description("Read before modeling: tools, input examples, coordinates, supported geometry and workflow, including the explicit presentation snapshot tool and the project-scoped fdmMode printability guidance.")]
     public CallToolResult Guide() => Response(new
     {
-        instructions = Instructions, coordinates = "Points and directions use arrays [x,y,z]; sketch coordinates use [u,v]. Plane yAxis = normal × xAxis. XY faces +Z, XZ faces -Y, YZ faces +X. Arc sweep is signed. Document revisions start at 0.",
+        instructions = Instructions, fdmMode = FdmMode(), coordinates = "Points and directions use arrays [x,y,z]; sketch coordinates use [u,v]. Plane yAxis = normal × xAxis. XY faces +Z, XZ faces -Y, YZ faces +X. Arc sweep is signed. Document revisions start at 0.",
         frames = "Placement and datum-plane frames may be approximate. Supply origin, normal and optionally xAxis as rational or decimal vectors; the kernel projects them onto an exact rational orthonormal frame, so every predicate stays exact. Omitted xAxis selects a deterministic in-plane axis. Returned frames carry adjusted=true when the input was normalized; read frame.xAxis, frame.yAxis and frame.normal from responses instead of recomputing roll. Exactly orthonormal rational frames are preserved unchanged. Axes farther than about 8 degrees from perpendicular are rejected with INVALID_FRAME.",
         workflow = new[] { "Read current state; create a datum plane or use XY/XZ/YZ.", "Create a sketch with ordered curves and optional constraints. Inspect solve_sketch for remaining degrees of freedom.", "Create features using affectedId and new state.revision from each successful edit. Check get_modeling_capabilities before selecting features.", "After each meaningful change, inspect the current revision: query multiple planes, check targeted points and boxes, and measure dimensions and volumes. Compare against user requirements.", "If any check fails, edit the relevant parameter, sketch or feature; rebuild and re-query the new revision. Repeat until the verifiable requirements pass. Do not claim completion based only on a successful write.", "Summarize the checks and any unresolved requirements. Save .t3bp to retain history; STL is a mesh export only." },
         transactions = new {
@@ -224,9 +265,10 @@ internal sealed class CadTools(McpModel model)
     });
 
     [McpServerTool(Name = "get_modeling_capabilities", ReadOnly = true, OpenWorld = false)]
-    [Description("List currently implemented tool workflows, supported geometry and remaining gaps before choosing an approach.")]
+    [Description("List currently implemented tool workflows, supported geometry, FDM friendly mode guidance and remaining gaps before choosing an approach.")]
     public CallToolResult Capabilities() => Response(new
     {
+        fdmMode = FdmMode(),
         workflowSemantics = new {
             verificationPolicy = "Recent additions are source-integrated and statically inspected. Runtime tests and release rebuilds are deferred under the current development instruction. Tool support descriptions state construction scope, not a runtime acceptance certificate.",
             transactions = "apply_transaction commits one valid batch, revision and undo node. deferRebuild registers a draft. Call rebuild or discard_pending_transaction before additional geometry work. Identical writes preserve revision.",
@@ -261,7 +303,7 @@ internal sealed class CadTools(McpModel model)
         : Response(new { code = "SERVER_STOPPED", message = "MCP server generation is no longer active." }, true);
 
     [McpServerTool(Name = "get_document_state", ReadOnly = true, OpenWorld = false)]
-    [Description("Read documentId, revision, planes, parameters and feature history. Omit arguments for the live state, including any pending draft. Supply documentId and expectedRevision to read a retained committed state; opening or creating a document starts a new revision history. solidIds are filled volumetric bodies; surfaceIds are zero-thickness patches; shellIds are explicitly unfilled shells. Legacy bodyIds contains all active native geometry.")]
+    [Description("Read documentId, revision, planes, parameters, fdmFriendly project mode and feature history. Omit arguments for the live state, including any pending draft. Supply documentId and expectedRevision to read a retained committed state; opening or creating a document starts a new revision history. solidIds are filled volumetric bodies; surfaceIds are zero-thickness patches; shellIds are explicitly unfilled shells. Legacy bodyIds contains all active native geometry.")]
     public Task<CallToolResult> State(Guid? documentId = null, long? expectedRevision = null, CancellationToken ct = default)
     {
         if (!model.IsActive)

@@ -129,7 +129,7 @@ internal sealed class KernelClient : IDisposable
 }
 
 internal sealed record DocumentState(Guid DocumentId, long Revision, JsonElement Features, JsonElement BodyIds, JsonElement MeshIds, JsonElement OccurrenceIds,
-    JsonElement Parameters, JsonElement ParameterDefinitions, bool CanUndo, bool CanRedo, bool Dirty, string? Path, bool RebuildPending = false, int PendingOperationCount = 0);
+    JsonElement Parameters, JsonElement ParameterDefinitions, bool CanUndo, bool CanRedo, bool Dirty, string? Path, bool RebuildPending = false, int PendingOperationCount = 0, bool FdmFriendly = true);
 
 internal sealed class CadSession : IDisposable
 {
@@ -245,7 +245,7 @@ internal sealed class CadSession : IDisposable
             var state = State;
             bool file = op is "open" or "save" or "export" or "export_drawing" or "export_drawing_svg" or "import";
             bool replace = op is "open" or "new";
-            bool commits = op is "array" or "rollback_feature" or "script" or "batch" or "discard_pending" or "reorder_feature" or "import" or "set_material" or "set_color" or "add" or "edit_feature" or "edit_sketch" or "delete_feature" or "suppress_feature" or "set_parameters" or "undo" or "redo" or "rebuild" or "catalog_part_insert" || replace;
+            bool commits = op is "array" or "rollback_feature" or "script" or "batch" or "discard_pending" or "reorder_feature" or "import" or "set_material" or "set_color" or "set_fdm_friendly" or "add" or "edit_feature" or "edit_sketch" or "delete_feature" or "suppress_feature" or "set_parameters" or "undo" or "redo" or "rebuild" or "catalog_part_insert" || replace;
             bool read = ReadOperations.Contains(op);
             JsonElement? mergeBase = null;
             long? mergedFromRevision = null;
@@ -320,7 +320,8 @@ internal sealed class CadSession : IDisposable
                     Required(output, "parameters"), Required(output, "parameterDefinitions"),
                     Required(output, "canUndo").GetBoolean(), Required(output, "canRedo").GetBoolean(), dirty,
                     op == "open" ? args.GetProperty("path").GetString() : op == "new" ? null : state.Path, pending,
-                    output.TryGetProperty("pendingOperationCount", out var pendingCount) ? pendingCount.GetInt32() : 0);
+                    output.TryGetProperty("pendingOperationCount", out var pendingCount) ? pendingCount.GetInt32() : 0,
+                    FdmFriendly: output.TryGetProperty("fdmFriendly", out var fdmFriendly) && fdmFriendly.ValueKind == JsonValueKind.True);
                 var checkpointData = Required(Required(output, "checkpoint"), "data");
                 if (replace) { _snapshots.Clear(); _writeReplays.Clear(); }
                 if (changed || replace) CaptureRevision(next, checkpointData);
@@ -381,7 +382,7 @@ internal sealed class CadSession : IDisposable
         };
     }
 
-    public static object Info(DocumentState s) => new { s.DocumentId, s.Revision, units = "mm", angleUnits = "deg", planes = new[] { "XY", "XZ", "YZ" }, s.Features,        s.BodyIds, solidIds = GeometryIds(s, "solid"), surfaceIds = GeometryIds(s, "surface"), shellIds = GeometryIds(s, "shell"), curveIds = s.Features.EnumerateArray().Where(f => f.TryGetProperty("geometryKind", out var kind) && kind.GetString() == "curve").Select(f => f.GetProperty("id").GetString()).ToArray(), s.MeshIds, s.OccurrenceIds, s.Parameters, s.ParameterDefinitions, s.CanUndo, s.CanRedo, s.Dirty, s.RebuildPending, s.PendingOperationCount, hasProjectPath = s.Path is not null };
+    public static object Info(DocumentState s) => new { s.DocumentId, s.Revision, units = "mm", angleUnits = "deg", planes = new[] { "XY", "XZ", "YZ" }, fdmFriendly = s.FdmFriendly, s.Features,        s.BodyIds, solidIds = GeometryIds(s, "solid"), surfaceIds = GeometryIds(s, "surface"), shellIds = GeometryIds(s, "shell"), curveIds = s.Features.EnumerateArray().Where(f => f.TryGetProperty("geometryKind", out var kind) && kind.GetString() == "curve").Select(f => f.GetProperty("id").GetString()).ToArray(), s.MeshIds, s.OccurrenceIds, s.Parameters, s.ParameterDefinitions, s.CanUndo, s.CanRedo, s.Dirty, s.RebuildPending, s.PendingOperationCount, hasProjectPath = s.Path is not null };
     private static string[] GeometryIds(DocumentState s, string kind)
     {
         var active = s.BodyIds.EnumerateArray().Select(x => x.GetString()).ToHashSet();

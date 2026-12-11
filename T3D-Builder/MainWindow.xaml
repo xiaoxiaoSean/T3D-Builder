@@ -12,6 +12,34 @@
             <Setter Property="BorderBrush" Value="#37404D"/><Setter Property="Padding" Value="10,5"/><Setter Property="Margin" Value="3,0"/>
         </Style>
         <Style TargetType="Separator"><Setter Property="Background" Value="#373B46"/></Style>
+        <Style x:Key="FdmToggleStyle" TargetType="ToggleButton">
+            <Setter Property="Foreground" Value="#FAFAFC"/>
+            <Setter Property="Background" Value="#232833"/>
+            <Setter Property="BorderBrush" Value="#37404D"/>
+            <Setter Property="Padding" Value="10,5"/>
+            <Setter Property="Margin" Value="8,0,0,0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="12" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#1F6B45"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#3FAE74"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#6B7C94"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.55"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style TargetType="TreeViewItem">
             <Setter Property="Foreground" Value="#FFFFFF"/>
         </Style>
@@ -57,6 +85,9 @@
                     <MenuItem Header="帮助" Click="HelpClick"/>
                 </Menu>
                 <Button x:Name="ServerButton" Content="启动 MCP" Click="ToggleServer" Margin="12,0,0,0"/>
+                <ToggleButton x:Name="FdmToggle" Style="{StaticResource FdmToggleStyle}" Content="启动FDM 3D打印友好模式：开"
+                              Click="FdmToggleClick" VerticalAlignment="Center"
+                              ToolTip="FDM 3D 打印友好模式（项目级状态）：开启后 AI 会在建模指南和每 10 个工具步骤收到详细的 FDM 可打印性约束提示；关闭后 AI 按自由设计处理。状态随 .t3bp 项目保存。"/>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                     <Ellipse x:Name="ServerDot" Width="8" Height="8" Fill="#748094" Margin="0,0,8,0" VerticalAlignment="Center"/>
                     <TextBlock x:Name="ServerStatus" Text="MCP 未启动" Foreground="{StaticResource Muted}"/>

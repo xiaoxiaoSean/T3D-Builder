@@ -39,7 +39,7 @@ import surface as exact_surface
 
 def reject_constant(value): raise ValueError(f'Non-finite value {value} is not allowed.')
 
-def empty(): return {'format':'t3bp','version':1,'units':'mm','parameters':{},'features':[]}
+def empty(): return {'format':'t3bp','version':1,'units':'mm','fdmFriendly':True,'parameters':{},'features':[]}
 
 
 def reject_precision_fields(obj):
@@ -545,6 +545,7 @@ _SNAPSHOT_READ_OPERATIONS=frozenset({
 class Session:
     def __init__(self,data=None,prepare_scene=True):
         self.data=empty() if data is None else deepcopy(data)
+        if 'fdmFriendly' not in self.data: self.data['fdmFriendly']=True
         self.built=build(self.data); self.undo=[]; self.redo=[]
         self.pending=None; self.scene=display(self.built) if prepare_scene else None
         self.geometry_cache={}; self.mesh_cache={}; self._snapshot_readers={}
@@ -642,6 +643,12 @@ class Session:
                 a['id']=reference_id(a['id'],self.data['features'])
         if self.pending is not None and op not in ('rebuild','discard_pending','new','open','get_transaction','view'):
             raise ModelError('REBUILD_REQUIRED','A transaction is staged. Call rebuild to validate and commit it, or discard_pending_transaction to cancel it.',pendingOperationCount=self.pending['operationCount'])
+        if op=='set_fdm_friendly':
+            reject_precision_fields(a)
+            if type(a.get('value')) is not bool:
+                raise ModelError('INVALID_ARGUMENT','value must be a boolean.',path='value',expected='boolean')
+            candidate=deepcopy(self.data); candidate['fdmFriendly']=a['value']
+            return self.commit(candidate,None,[],op)
         if op=='array':
             reject_precision_fields(a)
             edits=geometry_array.expand(a.get('spec'),self.built,self.data['features'])
@@ -1010,6 +1017,11 @@ class Session:
         elif op=='open':
             if os.path.getsize(a['path'])>16*1024*1024: raise ModelError('MODEL_LIMIT','Project exceeds 16 MiB.')
             with open(a['path'],encoding='utf-8-sig') as fp: candidate=json.load(fp,parse_float=str,parse_constant=reject_constant)
+            if 'fdmFriendly' not in candidate:
+                # Older projects default to FDM-friendly modelling. Persist the
+                # default immediately so the project file records the mode.
+                candidate['fdmFriendly']=True
+                self.save(a['path'],candidate)
         elif op=='import':
             candidate=deepcopy(self.data); fmt=a['format']; unit=a.get('unit'); affected=a['id']
             if fmt=='step':
@@ -1136,6 +1148,7 @@ class Session:
         built=self.built
         if geometry is None and affected is not None: geometry=self.geometry(affected,built)
         return {'features':built['features'],'bodyIds':list(built['active']),'meshIds':list(built['meshes']),'occurrenceIds':list(built['occurrences']),'parameters':built['parameters'],'parameterDefinitions':self.data['parameters'],
+                'fdmFriendly':self.data.get('fdmFriendly',True),
                 'affectedId':affected,'affectedIds':affected_ids,'geometry':geometry,'changed':changed,'draftChanged':draft_changed,
                 'rebuildPending':self.pending is not None,'pendingOperationCount':self.pending['operationCount'] if self.pending else 0,
                 'buildStats':built['buildStats'] if changed else {'rebuiltFeatureIds':[],'reusedFeatureIds':[]},

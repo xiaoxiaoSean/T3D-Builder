@@ -505,11 +505,12 @@
 - IGES 导出（K-P1 增量）：新增 `Kernel/iges_exchange.py`（1435 行）：对平面/轴向原生实体输出 IGES 5.3 ASCII（Start/Global/Directory Entry/Parameter Data/Terminate，80 列记录与引用校验；mm 单位标志 2；186/514/510/508/504/502 水密 B-rep；190/192/194 解析面；110/100 边，整圆 form 0；124 局部变换；确定性编号；精确有限十进制，194 半角为文档化 REAL 例外）。`export_model(format="iges")` 接入 part 或单 occurrence 装配坐标；其他族/多实体/非有限十进制显式报错，IGES 导入仍待实现。MCP 描述与示例、能力清单、README、台账与新增 `tests/test_iges_export.py` 同步。
 - IGES 导入（K-P1 增量）：新增 `Kernel/iges_import.py`（4136 行）：解析同一 IGES 5.3 子集的五段结构、80 列记录、Hollerith、DE/PD 指针与实体引用，按单位标志精确换算到 mm（1/2/4/5/6/7/8/9/10/11），十进制精确转 Fraction；从 186/514/510/508/504/502 拓扑与 190/192/194 解析面/110/100 边/124 刚性变换重建平面（box/凸 polyhedron/prism/多个分离平面分量）与轴向（cylinder/空心 cylinder/frustum/cone）原生实体，并经 native topology 可重建闸门；开放壳、非刚性变换、混合解析体、面片文件与不支持实体结构化失败且无部分导入。`import_model(format="iges")` 已接入（拒绝显式 unit，IGES 自带单位）。同时修复导出器参数换行边界 off-by-one（分隔符恰在宽度边界会产生 81 列记录）。MCP 描述、README、台账与新增 `tests/test_iges_import.py` 同步。
 - 自交一致性检测（B-P1 增量）：`check_model_consistency` 的 `selfIntersection` 现对 box/polyhedron/prism 凸单元并集按精确分离轴（面法线与边叉积轴）检测内部重叠，报告重叠单元索引与证明依据；相接触（仅共享面/边）不误报；其他族标记 unverified。under cut 仍显式未实现。MCP 描述、能力清单、README、台账与 `tests/test_consistency.py` 同步。
-- OBJ 导出拓扑修复（K-P0 修复）：此前 `presentation.obj` 直接把三角化结果按面写入独立顶点，导出的 OBJ 每个三角形互不共享索引，切片软件/严格读取器会判为"非流形边/空壳"（三角形面片 islands）。现在每个对象导出前按精确 float 位置焊接重合顶点并重映射索引，保持原几何不变但生成连续水密索引拓扑；对用户实际导出的 39 对象模型做独立文本分析验证：焊接后每个对象所有无向边恰好被使用两次、无退化边。新增 `tests/test_obj_export.py`，README/台账同步。
+- OBJ 导出拓扑修复（K-P0 修复）：此前 `presentation.obj` 直接把三角化结果按面写入独立顶点，导出的 OBJ 每个三角形互不共享索引，切片软件/严格读取器会判为"非流形边/空壳"（三角形面片 islands）。现在每个对象导出前按精确 float 位置焊接重合顶点并重映射索引，保持原几何不变但生成连续水密索引拓扑；对用户实际导出的 39 对象模型做独立文本分析验证：焊接后每个对象所有无向边恰好被使用两次、无退化边。新增 `tests/test_obj_export.py`，README/台账同步。随后按 Orca 系解析器要求改为先写全部顶点再写对象/面，并用 Creality Print（Orca 分支）CLI 配 Ender-3 V3 SE 预设实际切片成功验证（退出码 0、生成 G-code）。
+- FDM 3D 打印友好模式（J 增量）：`.t3bp` 增加项目级 `fdmFriendly` 字段（默认开启；旧项目打开时自动写入开启设置并启用）；窗口顶部“停止 MCP”右侧新增项目级状态开关“启动FDM 3D打印友好模式：开/关”（非动作按钮，状态随项目保存）；`set_fdm_friendly` 非几何写操作更新状态。开启时 `get_modeling_guide`/`get_modeling_capabilities` 返回细化的 FDM 可打印性提示（45°悬垂、桥接/支撑、壁厚/最小特征、孔与螺纹、配合间隙、翘曲/姿态、封闭空腔、文字浮雕、输出前检查等），并在每 10 个工具步骤的响应中注入 `fdmMode` 再次提示；关闭时替换为“本模型可以自由设计，无需考虑 FDM 3D 打印”。已用 fd 实际启动 MCP 验证 guide 开关状态与第 10 步注入节奏。新增 `tests/test_fdm_mode.py`。
 
 ### 11.3 本轮静态检查
 
-- Python：85 个文件 AST 解析与符号表未定义全局检查（0 问题）；52 个内核模块的 `from ... import` 与模块属性存在性交叉检查（0 问题，含函数内惰性 import 目标）。
+- Python：86 个文件 AST 解析与符号表未定义全局检查（0 问题）；52 个内核模块的 `from ... import` 与模块属性存在性交叉检查（0 问题，含函数内惰性 import 目标）。
 - 协议：101 个 MCP 工具名唯一；`Run`/`Add` 操作名与 worker 分派、feature 分支一致；C# `ReadOperations`(33) 与 worker 快照白名单(32) 逐项一致（`document_state` 宿主特判）；合并操作集差异仅为 `batch` 入口；全部 JSON 示例可解析；6 个 XML/XAML/项目文件可解析。
 - C#：6 个产品源文件经 Roslyn 语法树解析，0 语法错误、0 警告。
 - 空白与 `git diff --check`：除交接已说明的 `App.xaml` 第 7 行既有行尾空格外无新增问题。

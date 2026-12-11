@@ -75,6 +75,8 @@ public partial class MainWindow : Window
         int solids = state.Features.EnumerateArray().Count(f => active.Contains(f.GetProperty("id").GetString()) && f.TryGetProperty("geometryKind", out var g) && g.GetString() == "solid");
         int sheets = state.Features.EnumerateArray().Count(f => active.Contains(f.GetProperty("id").GetString()) && f.TryGetProperty("geometryKind", out var g) && g.GetString() != "solid");
         RevisionText.Text = $"REV {state.Revision}   ·   {solids} 实体 / {sheets} 曲面或壳";
+        FdmToggle.IsChecked = state.FdmFriendly;
+        FdmToggle.Content = state.FdmFriendly ? "启动FDM 3D打印友好模式：开" : "启动FDM 3D打印友好模式：关";
         string? selected = (History.SelectedItem as TreeViewItem)?.Tag as string;
         History.Items.Clear();
         foreach (var item in state.Features.EnumerateArray())
@@ -310,6 +312,26 @@ public partial class MainWindow : Window
         var ok=new Button { Content="确定", IsDefault=true, HorizontalAlignment=HorizontalAlignment.Right, Width=72 }; panel.Children.Add(ok);
         ok.Click += (_,_) => dialog.DialogResult=true; dialog.Loaded += (_,_) => { input.Focus(); input.SelectAll(); };
         return dialog.ShowDialog()==true ? input.Text : null;
+    }
+    private async void FdmToggleClick(object sender, RoutedEventArgs e)
+    {
+        if (_desktopBusy)
+        {
+            FdmToggle.IsChecked = _session.State.FdmFriendly;
+            return;
+        }
+        bool value = FdmToggle.IsChecked == true;
+        _desktopBusy = true;
+        try
+        {
+            await _session.Run("set_fdm_friendly", CadSession.Element(new { value }), _session.State.DocumentId, _session.State.Revision, false);
+        }
+        catch (Exception ex)
+        {
+            FdmToggle.IsChecked = _session.State.FdmFriendly;
+            MessageBox.Show(this, ex.Message, "FDM 3D 打印友好模式", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally { _desktopBusy = false; }
     }
     private async Task<bool> FileOp(string op, object args, Guid? documentId = null, long? revision = null)
     {
