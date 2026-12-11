@@ -304,6 +304,7 @@ public partial class MainWindow : Window
     {
         var panel=new StackPanel { Margin=new Thickness(15) };
         var dialog=new Window { Owner=this, Title=title, Width=335, SizeToContent=SizeToContent.Height, WindowStartupLocation=WindowStartupLocation.CenterOwner, ResizeMode=ResizeMode.NoResize, Content=panel };
+        dialog.Icon = Icon;
         panel.Children.Add(new TextBlock { Text=hint });
         var input=new TextBox { Text=value, Margin=new Thickness(0,10,0,10) }; panel.Children.Add(input);
         var ok=new Button { Content="确定", IsDefault=true, HorizontalAlignment=HorizontalAlignment.Right, Width=72 }; panel.Children.Add(ok);
@@ -410,6 +411,7 @@ public partial class MainWindow : Window
         var panel = new StackPanel { Margin = new Thickness(16) };
         var dialog = new Window { Owner = this, Title = "STL 导出精度", Width = 400, SizeToContent = SizeToContent.Height,
             WindowStartupLocation = WindowStartupLocation.CenterOwner, ResizeMode = ResizeMode.NoResize, Content = panel };
+        dialog.Icon = Icon;
         panel.Children.Add(new TextBlock { Text = "选择曲面三角化的线性偏差（毫米）。", Margin = new Thickness(0,0,0,8) });
         string[] presets = ["0.1", "0.01", "0.001", "0.0001"];
         var input = new ComboBox { IsEditable = true, ItemsSource = presets, SelectedIndex = _stlPreset, Margin = new Thickness(0,0,0,8) };
