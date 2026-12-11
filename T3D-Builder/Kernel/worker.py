@@ -525,8 +525,8 @@ def with_units(a,result):
     return units.convert_measure(result,spec)
 
 
-def model_consistency(data,built):
-    return geometry_validation.model_consistency(data,built)
+def model_consistency(data,built,minWallMm=None):
+    return geometry_validation.model_consistency(data,built,minWallMm)
 
 
 # Keep this whitelist explicit: historical reads must never reach file or edit
@@ -539,6 +539,7 @@ _SNAPSHOT_READ_OPERATIONS=frozenset({
     'evaluate_surface','evaluate_curve','evaluate_spatial_curve','query_ray',
     'validate_geometry','inspect_geometry','check_interference','model_consistency',
     'catalog_parts_list','catalog_parts_describe','catalog_threads_list','catalog_thread_spec','catalog_thread_profile',
+    'check_floating_cantilever',
 })
 
 
@@ -698,7 +699,7 @@ class Session:
                     'pendingOperationCount':self.pending['operationCount'] if self.pending else 0,
                     'affectedIds':self.pending['affectedIds'] if self.pending else []}
         if op in ('export','display_mesh'): reject_precision_fields({k:v for k,v in a.items() if k!='deviationMm'})
-        elif op!='set_parameters': reject_precision_fields(a)
+        elif op not in ('set_parameters','check_floating_cantilever'): reject_precision_fields(a)
         if op=='display_mesh':
             ident=a['bodyId']; node=self.built['nodes'].get(ident,{})
             shape=node.get('shape') or node.get('mesh')
@@ -756,6 +757,22 @@ class Session:
             return model_consistency(self.data,self.built,a.get('minWallMm'))
         if op=='query_ray':
             return ray_query.query(a,self.built)
+        if op=='check_floating_cantilever':
+            import printability
+            defs=self.built['active'] | self.built['meshes']
+            requested=a.get('bodyIds')
+            if requested is None:
+                requested=list(defs)
+            if not isinstance(requested,list) or len(set(requested))!=len(requested) or any(i not in defs for i in requested):
+                raise ModelError('INVALID_REFERENCE','Select unique active body or mesh IDs.',path='bodyIds')
+            entries=[]
+            for ident in requested:
+                shape=defs[ident]
+                if shape.get('sourceKind')!='mesh' and all(
+                        part.get('type') in ('surface_shell','exact_surface') for part in shape.get('primitives',[])):
+                    continue
+                entries.append((shape,None,ident))
+            return printability.check(entries,a.get('options'))
         if op=='query_topology':
             ident=a['bodyId']; shape=self.built['nodes'].get(ident,{}).get('shape')
             if shape is None: raise ModelError('INVALID_REFERENCE','Select native geometry.')
@@ -927,10 +944,32 @@ class Session:
                 data=assembly.subset(self.data,ids,self.built['occurrences'],coordinates); build(data)
                 self.write(a['path'],lambda p:self.save(p,data)); return {'exported':True,'approximate':False,'occurrenceIds':list(occurrences),'coordinates':coordinates}
             if not shapes: raise ModelError('NO_SOLID','Nothing to export.')
+            skip_floating=a.get('skipFloatingCantileverCheck',False)
+            if type(skip_floating) is not bool:
+                raise ModelError('INVALID_ARGUMENT','skipFloatingCantileverCheck must be boolean.',path='skipFloatingCantileverCheck')
+            floating_report={'skipped':True,'reason':'skipFloatingCantileverCheck was requested'}
+            if fmt in ('stl','obj','3mf','step','iges') and not skip_floating:
+                import printability
+                entries=[]
+                for _,pid,frame in picks:
+                    shape=defs[pid]
+                    if shape.get('sourceKind')!='mesh' and shape.get('primitives') and all(
+                            part.get('type') in ('surface_shell','exact_surface') for part in shape['primitives']):
+                        continue
+                    entries.append((shape,frame,pid))
+                floating_report=printability.check(entries)
+                if floating_report.get('status')=='failed':
+                    raise ModelError('PRINTABILITY_CHECK_FAILED',
+                                     'Floating cantilever or unsupported overhang detected; export stopped before any file was written.',
+                                     issues=floating_report.get('issues'), summary=floating_report.get('summary'),
+                                     resolution=floating_report.get('resolution'), method=floating_report.get('method'),
+                                     approximate=floating_report.get('approximate'),
+                                     suggestion='Rotate/redesign the part or add support-friendly geometry; '
+                                                'pass skipFloatingCantileverCheck=true to export despite the finding.')
             if fmt=='3mf':
                 colors=self.built['colors']; objects=[(defs[pid],frame,colors.get(i,colors.get(pid,'#EF995F'))) for i,pid,frame in picks]
                 self.write(a['path'],lambda path:mx.export_3mf(path,objects))
-                return {'exported':True,'format':'3mf','approximate':True,'units':'mm',**({'occurrenceIds':list(occurrences),'coordinates':coordinates} if ids is not None else {})}
+                return {'exported':True,'format':'3mf','approximate':True,'units':'mm','floatingCantileverCheck':floating_report,**({'occurrenceIds':list(occurrences),'coordinates':coordinates} if ids is not None else {})}
             if fmt=='obj':
                 colors=self.built['colors']; objects=[(defs[pid],frame,colors.get(i,colors.get(pid,'#EF995F'))) for i,pid,frame in picks]
                 text,materials=obj(objects)
@@ -938,7 +977,7 @@ class Session:
                 mtl=os.path.join(os.path.dirname(a['path']),mat_name)
                 self.write_material(mtl,materials)
                 self.write(a['path'],lambda p:self.write_bytes(p,b'mtllib '+mat_name.encode('ascii')+b'\n'+text))
-                return {'exported':True,'approximate':True,'materialFile':mat_name,**({'occurrenceIds':list(occurrences),'coordinates':coordinates} if ids is not None else {})}
+                return {'exported':True,'approximate':True,'materialFile':mat_name,'floatingCantileverCheck':floating_report,**({'occurrenceIds':list(occurrences),'coordinates':coordinates} if ids is not None else {})}
             if fmt=='step':
                 if coordinates not in ('part','assembly'):
                     raise ModelError('INVALID_PARAMETER','coordinates must be part or assembly.',path='coordinates')
@@ -955,7 +994,7 @@ class Session:
                 import step_exchange
                 data=step_exchange.text(shape,name=pid).encode('ascii')
                 self.write(a['path'],lambda p:self.write_bytes(p,data))
-                return {'exported':True,'format':'step','approximate':False,'units':'mm','bodyId':pid,'coordinates':coordinates,
+                return {'exported':True,'format':'step','approximate':False,'units':'mm','bodyId':pid,'coordinates':coordinates,'floatingCantileverCheck':floating_report,
                         **({'occurrenceIds':list(occurrences)} if ids is not None else {})}
             if fmt=='iges':
                 if coordinates not in ('part','assembly'):
@@ -974,13 +1013,13 @@ class Session:
                 import iges_exchange
                 data=iges_exchange.text(shape,name=pid).encode('ascii')
                 self.write(a['path'],lambda p:self.write_bytes(p,data))
-                return {'exported':True,'format':'iges','approximate':False,'units':'mm','bodyId':pid,'coordinates':coordinates,
+                return {'exported':True,'format':'iges','approximate':False,'units':'mm','bodyId':pid,'coordinates':coordinates,'floatingCantileverCheck':floating_report,
                         **({'occurrenceIds':list(occurrences)} if ids is not None else {})}
             if fmt=='stl':
                 deviation=number(a.get('deviationMm','0.01'),{})
                 if not Q(1,10000)<=deviation<=100: raise ModelError('INVALID_PARAMETER','Choose STL deviation between 0.0001 and 100 mm.')
                 self.write(a['path'],lambda p:stl(p,shapes,deviation))
-                return {'exported':True,'approximate':True,**({'occurrenceIds':list(occurrences),'coordinates':coordinates} if ids is not None else {})}
+                return {'exported':True,'approximate':True,'floatingCantileverCheck':floating_report,**({'occurrenceIds':list(occurrences),'coordinates':coordinates} if ids is not None else {})}
             raise ModelError('INVALID_FORMAT','Choose step, iges, stl, obj, 3mf or t3bp.')
         affected=None; affected_ids=[]
         if op=='discard_pending':

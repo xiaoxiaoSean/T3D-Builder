@@ -10,10 +10,13 @@ internal sealed record McpModel(CadSession Session)
 {
     private int _active = 1;
     private int _steps;
+    private int _fdmSteps;
     public bool IsActive => Volatile.Read(ref _active) == 1;
     public void Invalidate() => Volatile.Write(ref _active, 0);
     /// <summary>Server-generation-scoped tool-step counter (tools may be per-request).</summary>
     public int NextStep() => Interlocked.Increment(ref _steps);
+    /// <summary>Model-operation counter used for the FDM floating-cantilever cadence.</summary>
+    public int NextFdmStep() => Interlocked.Increment(ref _fdmSteps);
 }
 
 [McpServerToolType]
@@ -48,15 +51,26 @@ internal sealed class CadTools(McpModel model)
         enabled = FdmEnabled,
         projectScoped = true,
         guidance = FdmEnabled ? FdmGuidanceOn : FdmGuidanceOff,
-        cadence = "每执行 10 个工具步骤重复一次；状态随 .t3bp 项目保存"
+        floatingCantileverCheck = FdmEnabled ? "每 5 次模型操作后自动运行 check_floating_cantilever 并附带 fdmFloatingCheck 定位结果；导出 STL/OBJ/3MF/STEP/IGES 前也会强制检查，除非显式传 skipFloatingCantileverCheck=true" : "FDM 模式关闭时不自动检查浮空悬臂；导出前仍会执行安全检查",
+        cadence = "每执行 10 个工具步骤重复提示；FDM 模式下每 5 次模型操作检测浮空悬臂；状态随 .t3bp 项目保存"
     };
 
-    private CallToolResult Response(object value, bool error = false)
+    private CallToolResult Response(object value, bool error = false, int? step = null)
     {
-        int step = model.NextStep();
-        object payload = step % 10 == 0 ? WithFdmHints(value) : value;
+        int current = step ?? model.NextStep();
+        object payload = current % 10 == 0 ? WithFdmHints(value) : value;
         var json = CadSession.Element(payload);
         return new() { IsError = error, StructuredContent = json, Content = [new TextContentBlock { Text = json.GetRawText() }] };
+    }
+
+    private static JsonElement WithField(object value, string name, object field)
+    {
+        var element = value is JsonElement existing ? existing : CadSession.Element(value);
+        var fields = element.ValueKind == JsonValueKind.Object
+            ? element.EnumerateObject().ToDictionary(property => property.Name, property => (object?)property.Value)
+            : new Dictionary<string, object?>();
+        fields[name] = field;
+        return CadSession.Element(fields);
     }
 
     private object WithFdmHints(object value)
@@ -70,7 +84,26 @@ internal sealed class CadTools(McpModel model)
     }
     private async Task<CallToolResult> Run(string op, object args, Guid documentId, long? revision, CancellationToken ct)
     {
-        try { return Response(await model.Session.Run(op, args is JsonElement e ? e : CadSession.Element(args), documentId, revision, true, ct, () => model.IsActive)); }
+        try
+        {
+            var output = await model.Session.Run(op, args is JsonElement e ? e : CadSession.Element(args), documentId, revision, true, ct, () => model.IsActive).ConfigureAwait(false);
+            int step = model.NextStep();
+            if (model.Session.State.FdmFriendly && model.NextFdmStep() % 5 == 0)
+            {
+                // Orca-style layer inspection on the model as the AI works.
+                // Attached to every fifth model operation when FDM mode is on.
+                try
+                {
+                    var report = await model.Session.Run("check_floating_cantilever", CadSession.Element(new { }), documentId, null, true, ct, () => model.IsActive).ConfigureAwait(false);
+                    output = WithField(output, "fdmFloatingCheck", report);
+                }
+                catch (Exception ex)
+                {
+                    output = WithField(output, "fdmFloatingCheck", new { status = "unavailable", message = ex.Message });
+                }
+            }
+            return Response(output, false, step);
+        }
         catch (CadError e) { return Response(new { code = e.Code, message = e.Message, details = e.Details }, true); }
         catch (OperationCanceledException) { throw; }
         catch (Exception e) { return Response(new { code = "INTERNAL_ERROR", message = e.Message, details = new { type = e.GetType().Name } }, true); }
@@ -82,7 +115,8 @@ internal sealed class CadTools(McpModel model)
     [Description("Read before modeling: tools, input examples, coordinates, supported geometry and workflow, including the explicit presentation snapshot tool and the project-scoped fdmMode printability guidance.")]
     public CallToolResult Guide() => Response(new
     {
-        instructions = Instructions, fdmMode = FdmMode(), coordinates = "Points and directions use arrays [x,y,z]; sketch coordinates use [u,v]. Plane yAxis = normal × xAxis. XY faces +Z, XZ faces -Y, YZ faces +X. Arc sweep is signed. Document revisions start at 0.",
+        instructions = Instructions, fdmMode = FdmMode(),
+        printability = "STL/OBJ/3MF/STEP/IGES exports run an Orca-style layer/grid floating-cantilever check before writing. A finding returns PRINTABILITY_CHECK_FAILED with located millimetre bounding boxes, layer ranges and estimated areas, and no file is written. Call check_floating_cantilever to inspect the model in advance. Use skipFloatingCantileverCheck=true only when the user explicitly accepts the printability risk. When FDM mode is enabled, the same check runs after every 5 model operations and is attached as fdmFloatingCheck.", coordinates = "Points and directions use arrays [x,y,z]; sketch coordinates use [u,v]. Plane yAxis = normal × xAxis. XY faces +Z, XZ faces -Y, YZ faces +X. Arc sweep is signed. Document revisions start at 0.",
         frames = "Placement and datum-plane frames may be approximate. Supply origin, normal and optionally xAxis as rational or decimal vectors; the kernel projects them onto an exact rational orthonormal frame, so every predicate stays exact. Omitted xAxis selects a deterministic in-plane axis. Returned frames carry adjusted=true when the input was normalized; read frame.xAxis, frame.yAxis and frame.normal from responses instead of recomputing roll. Exactly orthonormal rational frames are preserved unchanged. Axes farther than about 8 degrees from perpendicular are rejected with INVALID_FRAME.",
         workflow = new[] { "Read current state; create a datum plane or use XY/XZ/YZ.", "Create a sketch with ordered curves and optional constraints. Inspect solve_sketch for remaining degrees of freedom.", "Create features using affectedId and new state.revision from each successful edit. Check get_modeling_capabilities before selecting features.", "After each meaningful change, inspect the current revision: query multiple planes, check targeted points and boxes, and measure dimensions and volumes. Compare against user requirements.", "If any check fails, edit the relevant parameter, sketch or feature; rebuild and re-query the new revision. Repeat until the verifiable requirements pass. Do not claim completion based only on a successful write.", "Summarize the checks and any unresolved requirements. Save .t3bp to retain history; STL is a mesh export only." },
         transactions = new {
@@ -269,6 +303,7 @@ internal sealed class CadTools(McpModel model)
     public CallToolResult Capabilities() => Response(new
     {
         fdmMode = FdmMode(),
+        printabilityCheck = new { tool = "check_floating_cantilever", exportEnforcement = "STL/OBJ/3MF/STEP/IGES exports stop with PRINTABILITY_CHECK_FAILED unless skipFloatingCantileverCheck=true", cadence = "FDM mode: every 5 model operations", method = "Orca-style horizontal layer slicing plus XY-grid support test; deterministic approximate, documented by layerHeightMm/gridMm/overhangAngleDeg" },
         workflowSemantics = new {
             verificationPolicy = "Recent additions are source-integrated and statically inspected. Runtime tests and release rebuilds are deferred under the current development instruction. Tool support descriptions state construction scope, not a runtime acceptance certificate.",
             transactions = "apply_transaction commits one valid batch, revision and undo node. deferRebuild registers a draft. Call rebuild or discard_pending_transaction before additional geometry work. Identical writes preserve revision.",
@@ -286,7 +321,7 @@ internal sealed class CadTools(McpModel model)
         {
             new { category = "surface", tools = "intersect_surfaces, project_curve_to_plane, bridge_surfaces, reverse_surface, offset_surface, extract_surface_boundary, fit_nurbs_surface, transform_geometry, create_spatial_curve, evaluate_spatial_curve, transform_spatial_curve, create_bezier_surface, create_nurbs_surface, trim_surface, sew_surfaces, fill_shell, cap_shell, thicken_surface, evaluate_bezier_surface, evaluate_nurbs_surface, surface_modeling_guide", limits = "Exact 3D Bezier/NURBS curves, plane and convex affine-surface curve projection, rational affine transforms, periodic tensor-product patches, normal reversal, exact UV-boundary extraction, rational least-squares sample fitting and polynomial G0/G1/G2 bridge jets. Rectangular/polygon-planar trims, convex planar sewing, rational normal planar offsets/thickness and certified Z-directional graph thickness are implemented. Mesh fitting uses supplied per-vertex UV mapping; automatic parameterization remains unfinished. General curved B-rep operations remain unsupported." },
             new { category = "model", tools = "shell_profile, array_geometry, rollback_to_feature, apply_model_script, apply_transaction, get_pending_transaction, discard_pending_transaction, reorder_feature, split_body, shell_body, create_rounded_box, create_prism, create_capsule, create_cone, create_ellipsoid, create_plane, create_sketch, solve_sketch, evaluate_bezier_curve, extrude, sweep, revolve, loft, boolean, linear_pattern, mirror_body, edit_feature, rebuild, undo, redo", limits = "Exact implemented families include independent-axis ellipsoid-rounded boxes, capsules, cone/frustum/cylinder, full and arbitrary exactly parameterized partial analytic torus, sphere/ellipsoid, concave polygonal prisms/frusta with disjoint holes and oblique extrusion, circle/annulus and certified polynomial graph extrusion, planar and compatible graph Booleans, rational affine transforms and arbitrary rational datum mirrors. Plane split and closed convex planar shelling are available. Parallel circular/elliptical loft supports 2..64 sections and noncoaxial centers. A single circle swept along an exactly straight, arbitrarily oblique path with linear radius scales is an exact shear image of an analytic frustum (exact classification, volume, moments, bounds, ray hits and display; no native topology, sections or Boolean yet). Curved or cornered sweeps, symmetric turns requiring irrational half-angle coordinates and general curved meridian profiles remain restricted. General Booleans of other closed solid families create an exact CSG tree with exact classification and enclosure bounds, approximate display, exact composed volume/centroid/moments/inertia when operand enclosure bounds prove a union or subtraction disjoint, and explicitly unsupported properties for overlapping trees together with native topology, sections and ray queries. Linear constraints and supported rational polynomial nonlinear branches drive geometry exactly; algebraic-coordinate and general nonlinear branch solving remain unfinished." },
-            new { category = "verify", tools = "classify_point, extract_edges, get_view_snapshot, minimum_distance, get_document_state, get_operation_status, get_feature, inspect_geometry, list_topology, query_topology, validate_geometry, check_model_consistency, query_ray, get_display_mesh, query_plane, query_space, set_material_density, measure, measure_mesh_points, list_mesh_vertices", limits = "Use exact vectors/symbols and current revision; mesh measures describe imported facets only. Check errors and per-mode unsupported arrays before claiming verification. check_model_consistency covers duplicate bodies, zero volume, open shells and dangling-sheet candidates, exact self-intersection for planar convex cell unions, and exact thin-wall detection on convex-faced planar solids when minWallMm is supplied; undercut remains unverified." },
+            new { category = "verify", tools = "classify_point, extract_edges, get_view_snapshot, minimum_distance, get_document_state, get_operation_status, get_feature, inspect_geometry, list_topology, query_topology, validate_geometry, check_model_consistency, check_floating_cantilever, query_ray, get_display_mesh, query_plane, query_space, set_material_density, measure, measure_mesh_points, list_mesh_vertices", limits = "Use exact vectors/symbols and current revision; mesh measures describe imported facets only. Check errors and per-mode unsupported arrays before claiming verification. check_model_consistency covers duplicate bodies, zero volume, open shells and dangling-sheet candidates, exact self-intersection for planar convex cell unions, and exact thin-wall detection on convex-faced planar solids when minWallMm is supplied; check_floating_cantilever runs the approximate Orca-style layer/grid FDM floating-cantilever scan and reports located millimetre boxes; undercut remains unverified." },
             new { category = "assembly", tools = "create_occurrence, list_assembly, get_bom, check_assembly_interference", limits = "Exact rigid placement, fixed, alignment and deterministic coaxial datum mates, exact distance mates along a target datum normal, and angle mates by rational quaternion or rational half-angle about the target datum normal. Assembly interference supports exact box, straight-sided prism and convex polyhedron parts under rational orthonormal placements." },
             new { category = "exchange", tools = "import_model, transform_mesh, export_model, new_project, open_project, save_project, set_color", limits = "Mesh import: STL, triangulated OBJ with local MTL diffuse colors, core 3MF component/build hierarchies with rational transforms, unit conversion and base-material diffuse colors. Exact STEP and IGES import: documented subsets for planar and axial B-rep solids with exact decimal parsing and explicit file units; unsupported entities and assemblies fail explicitly without partial import. Textures and 3MF material forms beyond base materials remain unfinished. Output: STL, OBJ/MTL, colored core 3MF, selected editable .t3bp, exact STEP and exact IGES for one planar or axial native solid in part or assembly coordinates (assembly applies one exact rigid occurrence placement; STEP = ISO 10303-21 AP214 MANIFOLD_SOLID_BREP, IGES = 5.3 watertight B-rep; mm; other families, multi-body assemblies and non-terminating decimals fail explicitly). Import does not fit mesh to CAD and does not recover feature history." },
             new { category = "drawing", tools = "create_drawing_view, get_drawing_view, export_drawing_dxf, export_drawing_svg", limits = "Associative supported planar projection and section views; DXF and SVG line/circle/point, plus rational-endpoint SVG arcs. Coordinates are never rounded." },
@@ -555,8 +590,12 @@ internal sealed class CadTools(McpModel model)
     public Task<CallToolResult> Color(Guid documentId, long expectedRevision, string id, string? color = null, CancellationToken ct = default) => Run("set_color", new { id, color }, documentId, expectedRevision, ct);
 
     [McpServerTool(Name = "export_model", Destructive = true, OpenWorld = false)]
-    [Description("Export binary STL, colored OBJ plus an adjacent MTL, colored core 3MF, selected occurrences as editable .t3bp, one native solid as exact STEP, or one native solid as exact IGES 5.3. Select bodyIds or occurrenceIds, not both. STL/OBJ/3MF occurrence coordinates: part (default) or assembly. STEP accepts exactly one native solid with coordinates part or assembly (one occurrence only, rigid world placement applied exactly) and writes an ISO 10303-21 AP214 MANIFOLD_SOLID_BREP with millimetre units for planar and axial-solid families. IGES accepts the same single-solid selections and coordinates, writing an ASCII IGES 5.3 watertight B-rep (186/514/510/508/504/502 with analytic 190/192/194 surfaces and 110/100 curves) in millimetres with deterministic entity numbering. OBJ output welds coincident display vertices to shared indices, so every exported object carries watertight manifold topology for slicers and strict importers. Both exact writers reject unsupported families and non-terminating-decimal coordinates instead of rounding; multi-body assemblies fail explicitly. Precision selection is desktop-only.")]
-    public Task<CallToolResult> Export(Guid documentId, long expectedRevision, string path, string format, string[]? bodyIds = null, string[]? occurrenceIds = null, string? coordinates = null, CancellationToken ct = default) => Run("export", new { path, format, bodyIds, occurrenceIds, coordinates }, documentId, expectedRevision, ct);
+    [Description("Export binary STL, colored OBJ plus an adjacent MTL, colored core 3MF, selected occurrences as editable .t3bp, one native solid as exact STEP, or one native solid as exact IGES 5.3. Select bodyIds or occurrenceIds, not both. STL/OBJ/3MF occurrence coordinates: part (default) or assembly. STEP accepts exactly one native solid with coordinates part or assembly (one occurrence only, rigid world placement applied exactly) and writes an ISO 10303-21 AP214 MANIFOLD_SOLID_BREP with millimetre units for planar and axial-solid families. IGES accepts the same single-solid selections and coordinates, writing an ASCII IGES 5.3 watertight B-rep (186/514/510/508/504/502 with analytic 190/192/194 surfaces and 110/100 curves) in millimetres with deterministic entity numbering. Before writing STL, OBJ, 3MF, STEP or IGES, a layer-by-layer FDM floating-cantilever/unsupported-overhang check runs; when it finds floating arms it returns PRINTABILITY_CHECK_FAILED with located millimetre bounding boxes and writes nothing. Pass skipFloatingCantileverCheck=true only when the user explicitly wants to bypass this safety check. OBJ output welds coincident display vertices to shared indices, so every exported object carries watertight manifold topology for slicers and strict importers. Both exact writers reject unsupported families and non-terminating-decimal coordinates instead of rounding; multi-body assemblies fail explicitly. Precision selection is desktop-only.")]
+    public Task<CallToolResult> Export(Guid documentId, long expectedRevision, string path, string format, string[]? bodyIds = null, string[]? occurrenceIds = null, string? coordinates = null, bool skipFloatingCantileverCheck = false, CancellationToken ct = default) => Run("export", new { path, format, bodyIds, occurrenceIds, coordinates, skipFloatingCantileverCheck }, documentId, expectedRevision, ct);
+
+    [McpServerTool(Name = "check_floating_cantilever", ReadOnly = true, OpenWorld = false)]
+    [Description("Orca-style FDM floating-cantilever / unsupported-overhang check without exporting. Slices the current solid geometry into horizontal layers (default 0.2 mm), rasterizes each layer on an XY grid (default 0.5 mm), and reports layer cells that are farther than layerHeight*tan(overhangAngle) from the previous layer's material. Returns status failed with located issues (bodyIds, layerRangeMm, millimetre bboxMm, centroidMm, estimatedAreaMm2/estimatedVolumeMm3) or passed. options={layerHeightMm?,gridMm?,overhangAngleDeg?,minAreaMm2?,maxIssues?,deviationMm?} tune the documented resolution; bodyIds limits the scan. The result is an approximate deterministic printability heuristic from display tessellation, not an exact geometric proof; export still enforces the check unless skipFloatingCantileverCheck is set.")]
+    public Task<CallToolResult> FloatingCantilever(Guid documentId, string[]? bodyIds = null, JsonElement? options = null, long? expectedRevision = null, CancellationToken ct = default) => Run("check_floating_cantilever", new { bodyIds, options }, documentId, expectedRevision, ct);
 
     [McpServerTool(Name = "project_curve_to_plane", OpenWorld = false)]
     [Description("Project a 3D rational Bezier/NURBS curve orthogonally onto a datum plane or finite affine-planar surface patch. spec={sourceId,plane:planeId|{origin,normal,xAxis}} or {sourceId,surfaceId}. Surface targets support exact affine B-spline patches and convex rectangular/polygon UV trims. Positive spline weights plus all projected control points inside the trim prove the full curve stays within it. A curve crossing trim boundaries returns CURVE_OUTSIDE_TRIM and must be split at exact boundary intersections. Curved support surfaces and concave trims remain unfinished. The affine projection acts exactly on homogeneous control points, retaining weights and knots. Source remains available; degenerate projected curves are explicitly representable. General projection onto curved surfaces remains unfinished.")]

@@ -160,7 +160,7 @@ internal sealed class CadSession : IDisposable
         "measure_points", "list_mesh_vertices", "display_mesh", "evaluate_surface", "evaluate_curve",
         "query_ray", "validate_geometry", "inspect_geometry", "check_interference", "evaluate_spatial_curve",
         "model_consistency", "catalog_parts_list", "catalog_parts_describe", "catalog_threads_list",
-        "catalog_thread_spec", "catalog_thread_profile"
+        "catalog_thread_spec", "catalog_thread_profile", "check_floating_cantilever"
     };
     private static readonly HashSet<string> MergeOperations = new(StringComparer.Ordinal)
     {

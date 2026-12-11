@@ -343,8 +343,55 @@ public partial class MainWindow : Window
             MessageBox.Show(this,"文档已在操作期间被其他写入更新，未执行本次操作。请重新读取当前状态后重试。","T3D Builder",MessageBoxButton.OK,MessageBoxImage.Warning);
             return false;
         }
+        catch (CadError e) when (e.Code == "PRINTABILITY_CHECK_FAILED" && op == "export")
+        {
+            var answer = MessageBox.Show(this,
+                $"{e.Message}\n\n{FormatFloatingIssues(e.Details)}\n\n仍要导出吗？（本次将跳过浮空悬臂检测）",
+                "FDM 浮空悬臂检测", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            if (answer != MessageBoxResult.Yes) return false;
+            try
+            {
+                var values = CadSession.Element(args).EnumerateObject().ToDictionary(property => property.Name, property => (object?)property.Value);
+                values["skipFloatingCantileverCheck"] = true;
+                await _session.Run(op, CadSession.Element(values), documentId, revision, false);
+                return true;
+            }
+            catch (Exception retryError)
+            {
+                MessageBox.Show(this, retryError.Message, "T3D Builder", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return false;
+            }
+        }
         catch (Exception e) { MessageBox.Show(this,e.Message,"T3D Builder",MessageBoxButton.OK,MessageBoxImage.Warning); return false; }
         finally { _desktopBusy=false; }
+    }
+
+    private static string FormatFloatingIssues(JsonElement? details)
+    {
+        if (details is not { ValueKind: JsonValueKind.Object } value ||
+            !value.TryGetProperty("issues", out var issues) || issues.ValueKind != JsonValueKind.Array)
+            return "检测到浮空悬臂。";
+        var lines = new List<string>();
+        int index = 0;
+        foreach (var issue in issues.EnumerateArray())
+        {
+            if (++index > 5) break;
+            string bodies = issue.TryGetProperty("bodyIds", out var ids) && ids.ValueKind == JsonValueKind.Array
+                ? string.Join(", ", ids.EnumerateArray().Select(id => id.GetString()))
+                : "?";
+            string range = issue.TryGetProperty("layerRangeMm", out var layers) && layers.ValueKind == JsonValueKind.Array && layers.GetArrayLength() == 2
+                ? $"{layers[0].GetDouble():0.###}–{layers[1].GetDouble():0.###} mm" : "?";
+            string box = "?";
+            if (issue.TryGetProperty("bboxMm", out var bbox) && bbox.ValueKind == JsonValueKind.Object)
+            {
+                var low = bbox.GetProperty("min").EnumerateArray().Select(v => v.GetDouble()).ToArray();
+                var high = bbox.GetProperty("max").EnumerateArray().Select(v => v.GetDouble()).ToArray();
+                box = $"[{low[0]:0.###},{low[1]:0.###},{low[2]:0.###}]–[{high[0]:0.###},{high[1]:0.###},{high[2]:0.###}]";
+            }
+            string area = issue.TryGetProperty("estimatedAreaMm2", out var areaValue) ? $"{areaValue.GetDouble():0.###} mm²" : "?";
+            lines.Add($"{index}. 实体 {bodies}：高度 {range}，位置 {box}，估计面积 {area}");
+        }
+        return lines.Count == 0 ? "检测到浮空悬臂。" : string.Join("\n", lines);
     }
     private async Task<bool> ConfirmDiscard()
     {

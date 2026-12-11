@@ -146,6 +146,12 @@ MCP 写入同时传当前 `documentId` 与 `expectedRevision`。`deferRebuild=tr
 
 开启后，AI 在读取 `get_modeling_guide` / `get_modeling_capabilities` 时会得到详细的 FDM 可打印性提示（悬垂 ≤45°、减少桥接与支撑、壁厚/最小特征、孔与螺纹、配合间隙、翘曲与姿态、封闭空腔、文字浮雕、输出前检查等），并且每 10 个工具步骤的响应都会附带 `fdmMode` 提示再次强调；关闭时替换为“本模型可以自由设计，无需考虑 FDM 3D 打印”。该模式不会改变精确几何内核或现有模型的几何数据。
 
+## FDM 浮空悬臂检测
+
+导出 STL／OBJ／3MF／STEP／IGES 前，内核会先做一次 Orca 风格的逐层浮空悬臂检测：把实体按 `layerHeightMm`（默认 0.2）切成水平层、按 `gridMm`（默认 0.5）栅格化，并把超出 `layerHeight*tan(overhangAngleDeg)`（默认 45°）支撑范围的层单元判定为不支持区域。发现悬臂时导出会**停止且不写文件**，返回 `PRINTABILITY_CHECK_FAILED`，其中 `issues` 给出所属实体、层范围、毫米包围盒、质心、估计面积/体积与单元数，便于 AI 定位并修改模型。只有显式传入 `skipFloatingCantileverCheck: true` 才会跳过检测写出文件；桌面导出遇到该错误会弹窗列出位置并询问是否跳过。
+
+`check_floating_cantilever` 可单独调用（支持 `bodyIds` 与 `layerHeightMm`、`gridMm`、`overhangAngleDeg`、`minAreaMm2`、`maxIssues`、`deviationMm` 选项）。检测基于显示三角化的固定层/栅格采样，是确定性可复现的打印可行性启发式，不是精确几何证明。开启 FDM 3D 打印友好模式后，AI 每执行 5 次模型操作还会自动收到 `fdmFloatingCheck` 定位结果。
+
 ## 名称寻址
 
 已有工具的特征引用字段支持稳定 ID 和唯一名称，包括实体、草图、曲面、壳体、基准面、网格、组件与工程图。引用解析后以 ID 写入项目，上游重命名后下游继续关联。重复名称返回 `AMBIGUOUS_REFERENCE` 与 `candidateIds`。ID 精确命中优先于名称匹配。草图内部的实体名和约束引用继续在草图局部作用域内解析。
