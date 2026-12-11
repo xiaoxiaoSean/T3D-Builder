@@ -11,6 +11,12 @@
             <Setter Property="BorderBrush" Value="#37404D"/><Setter Property="Padding" Value="10,5"/><Setter Property="Margin" Value="3,0"/>
         </Style>
         <Style TargetType="Separator"><Setter Property="Background" Value="#373B46"/></Style>
+        <Style TargetType="TreeViewItem">
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+        </Style>
+        <Style TargetType="ListBoxItem">
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+        </Style>
         <Style TargetType="MenuItem">
             <Setter Property="Foreground" Value="#FAFAFC"/><Setter Property="Background" Value="#181B21"/>
             <Style.Resources><SolidColorBrush x:Key="{x:Static SystemColors.MenuBrushKey}" Color="#181B21"/>
@@ -91,9 +97,27 @@
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="2*"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                     <TextBlock Text="特征历史" FontSize="17" FontWeight="SemiBold"/>
                     <TextBlock Grid.Row="1" x:Name="RevisionText" Text="REV 0" Foreground="{StaticResource Muted}" Margin="0,5,0,10"/>
-                    <TreeView Grid.Row="2" x:Name="History" Background="#11151C" Foreground="#E8ECF3" BorderBrush="#30353F"/>
+                    <TreeView Grid.Row="2" x:Name="History" Background="#11151C" Foreground="#FFFFFF" BorderBrush="#30353F">
+                        <TreeView.Resources>
+                            <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="#FFFFFF"/>
+                            <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightTextBrushKey}" Color="#FFFFFF"/>
+                            <SolidColorBrush x:Key="{x:Static SystemColors.ControlTextBrushKey}" Color="#FFFFFF"/>
+                            <SolidColorBrush x:Key="{x:Static SystemColors.WindowTextBrushKey}" Color="#FFFFFF"/>
+                            <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="#2B4A66"/>
+                            <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="#24384D"/>
+                        </TreeView.Resources>
+                    </TreeView>
                     <TextBlock Grid.Row="3" Text="命名参数" FontWeight="SemiBold" Margin="0,13,0,6"/>
-                    <ListBox Grid.Row="4" x:Name="Parameters" Background="#11151C" Foreground="#E8ECF3" BorderBrush="#30353F"/>
+                    <ListBox Grid.Row="4" x:Name="Parameters" Background="#11151C" Foreground="#FFFFFF" BorderBrush="#30353F">
+                        <ListBox.Resources>
+                            <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="#FFFFFF"/>
+                            <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightTextBrushKey}" Color="#FFFFFF"/>
+                            <SolidColorBrush x:Key="{x:Static SystemColors.ControlTextBrushKey}" Color="#FFFFFF"/>
+                            <SolidColorBrush x:Key="{x:Static SystemColors.WindowTextBrushKey}" Color="#FFFFFF"/>
+                            <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="#2B4A66"/>
+                            <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="#24384D"/>
+                        </ListBox.Resources>
+                    </ListBox>
                 </Grid>
             </Border>
         </Grid>
