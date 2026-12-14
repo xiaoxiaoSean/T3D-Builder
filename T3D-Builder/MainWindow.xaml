@@ -69,7 +69,8 @@
                         <Separator/>
                         <MenuItem Header="导入 STL / OBJ / 3MF…" Click="ImportClick"/>
                         <MenuItem Header="导出选中的装配实例…" Click="ExportOccurrenceClick"/>
-                        <MenuItem Header="导出 STEP（尚未支持）" IsEnabled="False"/>
+                        <MenuItem Header="导出 STEP…" Click="StepClick"/>
+                        <MenuItem Header="导出 IGES…" Click="IgesClick"/>
                         <MenuItem Header="导出 STL…" Click="StlClick"/>
                         <MenuItem Header="导出 OBJ / MTL…" Click="ObjClick"/>
                         <MenuItem Header="导出 3MF…" Click="ThreeMfClick"/>

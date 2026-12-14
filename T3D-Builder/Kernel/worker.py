@@ -1015,43 +1015,46 @@ class Session:
                 self.write_material(mtl,materials)
                 self.write(a['path'],lambda p:self.write_bytes(p,b'mtllib '+mat_name.encode('ascii')+b'\n'+text))
                 return {'exported':True,'approximate':True,'materialFile':mat_name,'floatingCantileverCheck':floating_report,**({'occurrenceIds':list(occurrences),'coordinates':coordinates} if ids is not None else {})}
+            def combined_native(label):
+                primitives=[]; exported_ids=[]
+                for _,pid,frame in picks:
+                    shape=defs[pid]
+                    if 'primitives' not in shape:
+                        raise ModelError('NO_SOLID',f'{label} export requires native solid bodies, not imported meshes.')
+                    if frame is not None:
+                        shape=g.rigid_shape(shape,frame)
+                    primitives.extend(shape['primitives']); exported_ids.append(pid)
+                return {'primitives':primitives}, exported_ids
             if fmt=='step':
                 if coordinates not in ('part','assembly'):
                     raise ModelError('INVALID_PARAMETER','coordinates must be part or assembly.',path='coordinates')
-                if len(picks)!=1:
-                    raise ModelError('INVALID_ARGUMENT','STEP export requires exactly one native solid. Pass bodyIds or occurrenceIds with one item.',
-                                     path='bodyIds',expected='one native solid body',received=len(picks))
-                pid=picks[0][1]; shape=defs[pid]
-                if 'primitives' not in shape:
-                    raise ModelError('NO_SOLID','STEP export requires a native solid body, not an imported mesh.')
-                if coordinates=='assembly':
-                    if ids is None or picks[0][2] is None:
-                        unsupported('STEP assembly coordinates require exactly one occurrence selection through occurrenceIds.')
-                    shape=g.rigid_shape(shape,picks[0][2])
+                if coordinates=='assembly' and (ids is None or any(frame is None for _,_,frame in picks)):
+                    unsupported('STEP assembly coordinates require occurrence selection through occurrenceIds.')
+                shape,exported_ids=combined_native('STEP')
+                name=exported_ids[0] if len(exported_ids)==1 else 'multi-body'
                 import step_exchange
-                data=step_exchange.text(shape,name=pid).encode('ascii')
+                data=step_exchange.text(shape,name=name).encode('ascii')
                 self.write(a['path'],lambda p:self.write_bytes(p,data))
-                return {'exported':True,'format':'step','approximate':False,'units':'mm','bodyId':pid,'coordinates':coordinates,'floatingCantileverCheck':floating_report,
+                result={'exported':True,'format':'step','approximate':False,'units':'mm','coordinates':coordinates,
+                        'bodyIds':exported_ids,'floatingCantileverCheck':floating_report,
                         **({'occurrenceIds':list(occurrences)} if ids is not None else {})}
+                if len(exported_ids)==1: result['bodyId']=exported_ids[0]
+                return result
             if fmt=='iges':
                 if coordinates not in ('part','assembly'):
                     raise ModelError('INVALID_PARAMETER','coordinates must be part or assembly.',path='coordinates')
-                if len(picks)!=1:
-                    raise ModelError('INVALID_ARGUMENT','IGES export requires exactly one native solid. Pass bodyIds or occurrenceIds with one item.',
-                                     path='bodyIds',expected='one native solid body',received=len(picks))
-                pid=picks[0][1]; shape=defs[pid]
-                if 'primitives' not in shape:
-                    raise ModelError('NO_SOLID','IGES export requires a native solid body, not an imported mesh.')
-                if coordinates=='assembly':
-                    if ids is None or picks[0][2] is None:
-                        unsupported('IGES assembly coordinates require exactly one occurrence selection through occurrenceIds.')
-                    import geometry as exact_geometry
-                    shape=exact_geometry.rigid_shape(shape,picks[0][2])
+                if coordinates=='assembly' and (ids is None or any(frame is None for _,_,frame in picks)):
+                    unsupported('IGES assembly coordinates require occurrence selection through occurrenceIds.')
+                shape,exported_ids=combined_native('IGES')
+                name=exported_ids[0] if len(exported_ids)==1 else 'multi-body'
                 import iges_exchange
-                data=iges_exchange.text(shape,name=pid).encode('ascii')
+                data=iges_exchange.text(shape,name=name).encode('ascii')
                 self.write(a['path'],lambda p:self.write_bytes(p,data))
-                return {'exported':True,'format':'iges','approximate':False,'units':'mm','bodyId':pid,'coordinates':coordinates,'floatingCantileverCheck':floating_report,
+                result={'exported':True,'format':'iges','approximate':False,'units':'mm','coordinates':coordinates,
+                        'bodyIds':exported_ids,'floatingCantileverCheck':floating_report,
                         **({'occurrenceIds':list(occurrences)} if ids is not None else {})}
+                if len(exported_ids)==1: result['bodyId']=exported_ids[0]
+                return result
             if fmt=='stl':
                 deviation=number(a.get('deviationMm','0.01'),{})
                 if not Q(1,10000)<=deviation<=100: raise ModelError('INVALID_PARAMETER','Choose STL deviation between 0.0001 and 100 mm.')

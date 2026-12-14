@@ -62,7 +62,7 @@ planar line-bounded polygons is rebuilt as, in this order:
    need a general exact convex decomposition, which is not implemented.
 
 A shell with one or two circular planar caps and one or two analytic side faces
-is rebuilt as a native ``cylinder`` / ``frustum`` / ``cone`` primitive with the
+is rebuilt as a native ``cylinder`` / ``frustum`` primitive (cones use apex radius 0) with the
 same fields as ``geometry.py`` (``start``, ``end``, ``axis``, ``xAxis``,
 ``yAxis``, ``height``, ``radius``, ``endRadius``, optional ``innerRadius``).
 The taper is recovered exactly from the circular edge radii and the exact
@@ -110,7 +110,7 @@ Exactness boundary and conventions
   derived from :func:`sketch.framespec`.  The solid geometry is unchanged.
 * The axial parameterization is canonical: ``start`` is the end with the
   smaller coordinate along the side surface axis, ``end`` is the other end,
-  and a cone is stored as ``start = apex`` (radius 0) and ``end = base``.  This
+  and a cone is stored as a ``frustum`` with ``start = apex`` (radius 0) and ``end = base``.  This
   can reverse ``start``/``end`` relative to the writer's original fields while
   describing the identical exact solid.
 * The shell must be closed and consistently oriented: every ``EDGE_CURVE``
@@ -2620,7 +2620,7 @@ def _axial_one_cap(cap, side_data, axis, base_point, context):
             f'inconsistent with the apex direction.',
             entity=f'#{item["face"]["id"]}')
     x_axis, y_axis = _frame_for_axis(cone_axis, _axial_references(side_data), context)
-    primitive = {'type': 'cone', 'start': apex, 'end': base_center,
+    primitive = {'type': 'frustum', 'start': apex, 'end': base_center,
                  'axis': cone_axis, 'xAxis': x_axis, 'yAxis': y_axis,
                  'height': height, 'radius': Q(0), 'endRadius': base_radius,
                  'innerRadius': Q(0)}

@@ -124,7 +124,7 @@ edge-connected face components and each component is rebuilt as:
      decomposition is not implemented.
 * axial components (one or two circular ``190`` caps plus one or two ``192`` /
   ``194`` side faces): a native ``cylinder`` / hollow ``cylinder`` /
-  ``frustum`` / ``cone`` primitive with the same fields as ``native_topology``
+  ``frustum`` primitive (cones use apex radius 0) with the same fields as ``native_topology``
   (``start``, ``end``, ``axis``, ``xAxis``, ``yAxis``, ``height``, ``radius``,
   ``endRadius``, ``innerRadius``).  The taper is recovered exactly from the
   circular edge radii and the exact distance between the cap planes; the 194
@@ -2081,7 +2081,11 @@ def _loop_record(context, index, what):
                 ' has an out-of-range edge index.',
                 entity='D' + str(entity.de))
         edge = edges[edge_position - 1]
-        if orientation:
+        if edge['kind'] == 'circle':
+            # A full-circle edge has coincident start/end seam vertices; the
+            # IGES orientation flag selects its traversal sense.
+            start = end = edge['seam']
+        elif orientation:
             start = edge['start']
             end = edge['end']
         else:
@@ -2376,7 +2380,8 @@ def _triangulate_flat(flat, what):
 # ---------------------------------------------------------------------------
 
 def _face_label(context, face):
-    entity = context.document.entities[face['index']]
+    index = face.get('index', face.get('id'))
+    entity = context.document.entities[index]
     return 'face D' + str(entity.de)
 
 
@@ -3512,7 +3517,7 @@ def _axial_one_cap(cap, side_data, axis, what):
             'the apex direction.')
     x_axis, y_axis = _frame_for_axis(cone_axis, _axial_references(side_data),
                                      what)
-    primitive = {'type': 'cone', 'start': apex, 'end': base_centre,
+    primitive = {'type': 'frustum', 'start': apex, 'end': base_centre,
                  'axis': cone_axis, 'xAxis': x_axis, 'yAxis': y_axis,
                  'height': height, 'radius': Q(0), 'endRadius': base_radius,
                  'innerRadius': Q(0)}

@@ -467,6 +467,8 @@ public partial class MainWindow : Window
     }
     private async void ThreeMfClick(object s, RoutedEventArgs e) => await Export("3mf");
     private async void ObjClick(object s, RoutedEventArgs e) => await Export("obj");
+    private async void StepClick(object s, RoutedEventArgs e) => await Export("step");
+    private async void IgesClick(object s, RoutedEventArgs e) => await Export("iges");
     private async void StlClick(object s,RoutedEventArgs e) => await Export("stl");
     private async Task Export(string format)
     {

@@ -512,10 +512,11 @@
 - 多边形截面放样（A 增量）：新增 `polygon_loft.py`。`loft` 在无 `scale`、各截面均为单一直边凸多边形且顶点数一致时，要求截面平面平行同向、高度互异；按对应顶点连接侧面四边形，逐个验证精确共面与凸性，成功后经 `polyhedron.make` 生成精确原生多面体（精确体积/质心/惯性/包围盒/布尔/导出）。扭转或非平面侧面、顶点数不一致、非平行平面、法向反向与非凸结果均结构化失败。已实测矩形棱台体积 980/3 精确、非平面/计数/平面检查报错；新增 `tests/test_polygon_loft.py`，MCP 描述/示例、README、台账同步。
 - 沿曲线切向阵列（E 增量）：`array_geometry` 的 `along_curve` 新增 `orientation=fixed|tangent`、`alignAxis` 与 `anchor`。切向模式在每个采样参数调用 `spatial_curve.evaluate` 取得精确导数，经 `unit_direction` 归一到有理单位球面，并构造精确有理旋转矩阵映射 `alignAxis`；旋转绕 `anchor` 后与 `curvePlacement` 组合，使副本位置继续随曲线参数关联。零切向与非法 orientation 报错。切向矩阵在创建时求解，曲线修改后位置联动、切向需重建阵列。新增 `tests/test_curve_tangent_array.py`，MCP 描述/示例、README、台账同步。
 - 曲线投影到实体平面面（C 增量）：`project_curve` 新增 `{sourceId,bodyId,faceId}` 目标。通过 `native_topology.describe` 取平面面边界多边形与法向，验证凸性；正交投影曲线控制点后，用面内线性坐标与 `prism.location` 判定控制网是否全部位于凸面内——凸性与正权重保证整条曲线在面内。超出返回 `CURVE_OUTSIDE_TRIM`，凹面/曲面与未知面分别显式报错；输出记录 `projection.targetBodyId/targetFaceId/trimStatus`。实测盒体顶面投影 z→10、越界拒绝；新增 `tests/test_face_projection.py`，MCP 描述/示例、README、台账同步。
+- 多平面实体 STEP/IGES 交换与导入修复（K 增量）：worker 的 `export` 对 STEP/IGES 取消单实体限制，把选中的多个平面原生实体（可含各自平面单元）合并写入同一文件，STEP 每个不连通分量一个 `MANIFOLD_SOLID_BREP`，IGES 每个分量一个 186；part 或 assembly 坐标（assembly 对每个 occurrence 做精确刚体变换）；单个轴向实体仍支持，混合/多轴向由写入器显式拒绝；响应给出 `bodyIds`（单实体保留 `bodyId`）。桌面菜单新增“导出 STEP…/导出 IGES…”。同时修复 `iges_import` 两处潜在缺陷：分类记录缺 `index` 导致 `_face_label` 报错，以及圆边环顺序构造访问不存在的 `start/end`（改用 seam）；并把导入的圆锥规范化为 `frustum`（顶点半径 0），使导入实体可继续测量/布尔/再导出。实测两个分离箱体 STEP/IGES 双向导入、圆锥体积 32π 往返、圆柱/空心/圆台/棱柱往返一致；新增 `tests/test_multi_body_exchange.py`。
 
 ### 11.3 本轮静态检查
 
-- Python：93 个文件 AST 解析与符号表未定义全局检查（0 问题）；54 个内核模块的 `from ... import` 与模块属性存在性交叉检查（0 问题，含函数内惰性 import 目标）。
+- Python：94 个文件 AST 解析与符号表未定义全局检查（0 问题）；54 个内核模块的 `from ... import` 与模块属性存在性交叉检查（0 问题，含函数内惰性 import 目标）。
 - 协议：101 个 MCP 工具名唯一；`Run`/`Add` 操作名与 worker 分派、feature 分支一致；C# `ReadOperations`(33) 与 worker 快照白名单(32) 逐项一致（`document_state` 宿主特判）；合并操作集差异仅为 `batch` 入口；全部 JSON 示例可解析；6 个 XML/XAML/项目文件可解析。
 - C#：6 个产品源文件经 Roslyn 语法树解析，0 语法错误、0 警告。
 - 空白与 `git diff --check`：除交接已说明的 `App.xaml` 第 7 行既有行尾空格外无新增问题。

@@ -120,7 +120,7 @@
 | J | 脚本组合 | P2 | 已接入声明式条件和循环，一次原子提交 |
 | K | 网格导入 | P1 | STL、三角 OBJ、Core 3MF 层级几何已有；OBJ 的 MTL Kd 与 Core 3MF base-material、逐面材质、逐三角显示及 OBJ/3MF 导出已接入，纹理及 Core base-material 之外的外观待完成 |
 | K | 网格导出 | P0 | STL、OBJ/MTL（标准顶点优先顺序、共享焊接索引拓扑，已用 Creality Print/Orca 分支 CLI 实测切片）、彩色 Core 3MF 与选件坐标输出已有 |
-| K | STEP 与 IGES | P1 | STEP 导出已支持单个平面或轴向实体（AP214 MANIFOLD_SOLID_BREP、mm、精确有限十进制、确定性 seam；part 坐标或单个 occurrence 的装配坐标经精确刚体变换）；STEP 导入已支持文档化精确子集（平面与轴向 B-rep，精确十进制解析与显式单位，重建为可编辑原生实体；球/环面/样条/圆弧/平面孔/装配等结构化失败）；IGES 导出与导入均已接入（IGES 5.3，186/514/510/508/504/502 水密 B-rep、190/192/194 解析面、110/100 边、124 刚性变换、mm 单位标志、确定性编号；导出支持 part 或单 occurrence 装配坐标，导入精确十进制与显式单位换算，其他族/多体/非有限十进制/开放壳显式报错）；多体装配与特征历史导入仍待完成 |
+| K | STEP 与 IGES | P1 | STEP 导出支持一个或多个平面原生实体（多平面体 → 每个不连通分量一个 AP214 `MANIFOLD_SOLID_BREP`；part 或 assembly 坐标经精确刚体变换）与单个轴向实体；STEP 导入支持精确子集（平面/轴向 B-rep，含多平面分量、圆柱/空心/圆台/圆锥往返，精确十进制与显式单位）；IGES 导出与导入同样支持多平面分量与单轴向实体，并修复导入的多分量/圆边/面标识缺陷；混合或多轴向实体、完整装配结构与特征历史导入仍待完成 |
 | K | 工程图 | P2 | 部分，关联限定投影截面、无舍入 DXF 与无栅格化 SVG 已有，复杂尺寸标注、表格和 MBD/PMI 待完成 |
 | K | 原生保存 | P0 | `.t3bp` 完整特征历史、另存和装配选件子集已有 |
 
@@ -201,6 +201,7 @@
 - 本轮 K 域 IGES 导出：新增 `iges_exchange.py`，对平面/轴向原生实体输出 IGES 5.3 ASCII（Start/Global/DE/PD/Terminate、mm 单位标志 2、186/514/510/508/504/502 水密 B-rep、190/192/194 解析面、110/100 边、124 局部变换、确定性编号、精确有限十进制；part 或单 occurrence 装配坐标）；`export_model(format="iges")` 已接入，其他族/多实体/非有限十进制显式报错。随后新增 `iges_import.py`（4136 行）并接入 `import_model(format="iges")`：解析同一 IGES 5.3 子集与显式单位，精确重建平面/轴向原生实体，开放壳/混合解析体/非刚性变换/不支持实体结构化失败且无部分导入；同时修复导出参数换行边界（分隔符恰好落在宽度边界会产生 81 列记录）。
 - 本轮 G/B 域自交检测：`check_model_consistency` 的 `selfIntersection` 对平面凸单元并集按精确分离轴检测内部重叠（报告单元索引），相接触不误报，其他族 unverified；与精确薄壁检测共同覆盖 B-P1 有效性检查的平面实体子集。
 - 本轮 FDM 浮空悬臂：新增 `printability.py`（Orca 风格逐层切片 + XY 栅格支撑判定）与 `check_floating_cantilever` 读工具；导出 STL/OBJ/3MF/STEP/IGES 前强制检查并在发现悬臂时 `PRINTABILITY_CHECK_FAILED` 停止写入，可用 `skipFloatingCantileverCheck=true` 显式跳过；FDM 模式每 5 次模型操作自动附加 `fdmFloatingCheck`。桌面导出弹窗列出位置并可确认跳过。
+- 本轮 K 域多体交换：STEP/IGES 导出支持多个平面原生实体（每个不连通分量一个实体，part/assembly 坐标），桌面菜单启用 STEP/IGES 导出；修复 IGES 导入的面标识与圆边环顺序缺陷，并把导入圆锥规范化为顶点半径 0 的 `frustum`；完成 STEP/IGES 多体、圆锥、空心圆柱、圆台与棱柱往返实测。
 - 本轮 OBJ 导出修复：导出器改为焊接重合显示顶点并共享索引、且先写全部顶点再写面（标准 OBJ 顺序），修复切片软件/严格读取器把逐面独立顶点误判为"非流形边/空壳"的问题。用 `out/fd` 内核从 `小猫.t3bp` 实际导出 OBJ（3224 顶点/6292 三角面，每条无向边恰好使用 2 次），并用 Creality Print（Orca 分支）CLI 配 Ender-3 V3 SE 预设实际切片成功（退出码 0、生成 G-code）；此验证同时暴露并修正了此前临时焊接脚本中面索引未加跨对象偏移的问题。
 - 审阅保留的已知保守项：合并依赖图三份文档并集导致旧依赖仍可能保守冲突；被删除／被抑制消费者的消费源保护偏保守；stale 合并把客户端自身结构错误报为 WRITE_CONFLICT；undo/redo 后旧基线记录偏保守；90 秒硬超时强杀写进程可能遗留临时文件；每次快照读对整份文档做序列化与哈希。
 - 本轮静态检查：63 个 Python 文件 AST／符号表检查、44 个内核模块跨模块符号检查、93 个 MCP 工具名与操作名核对、C# 与 Python 读写／合并白名单比对、全部 JSON 示例与 6 个 XML 文件解析、6 个 C# 源文件 Roslyn 语法树检查、空白与 `git diff --check`。除 `App.xaml` 既有行尾空格外无新增问题。
