@@ -503,6 +503,24 @@ def feature(kind,s,nodes,params):
         if not isinstance(sections,list) or not 2<=len(sections)<=64 or any(not isinstance(section,dict) for section in sections):
             raise ModelError('INVALID_LOFT','sections must contain 2..64 section objects.',path='sections')
         if any(key in s for key in ('guides','guideIds','guideCurves','guideCurveIds')): return primitive(parallel_loft.make(s,nodes,params))
+        polygon_sections=[]
+        polygon_ok=not any('scale' in section for section in sections)
+        if polygon_ok:
+            for section in sections:
+                sk=nodes.get(section.get('sketchId'),{})
+                if 'solved' not in sk:
+                    polygon_ok=False; break
+                loops=profile(sk,section.get('loops'))
+                if len(loops)!=1 or not loops[0] or any(edge['type']!='line' for edge in loops[0]):
+                    polygon_ok=False; break
+                try:
+                    polygon=prism.profile_polygon(loops[0])
+                except ModelError:
+                    polygon_ok=False; break
+                polygon_sections.append((sk['frame'],polygon))
+        if polygon_ok and len(polygon_sections)==len(sections):
+            import polygon_loft
+            return primitive(polygon_loft.make(polygon_sections))
         if len(sections)!=2 or any('scale' in section for section in sections): return primitive(parallel_loft.make(s,nodes,params))
         cut=[]
         for section in sections:
