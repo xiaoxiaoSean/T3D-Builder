@@ -520,10 +520,11 @@
 - 凸直棱柱等厚抽壳（A 增量）：`shell_body` 在单箱体/凸多面体之外支持单个凸直棱柱：`ph.from_primitive` + `ph.boundary` 重建精确凸多面体（非凸由 `ph.make` 拒绝并转为明确不支持），沿用内偏平面求交、精确差集与 `NO_CAVITY` 判定。实测 6-8-10 直角三棱柱（高 6、壁厚 1）体积精确 120、包围盒精确；箱体 10³ 壁厚 1 仍 488；厚 2 报 `NO_CAVITY`；凹棱柱与胶囊体显式拒绝；新增 `tests/test_shell_prism.py`，MCP 描述、README、台账同步。
 - 多边形修剪边界曲线提取（C 增量）：`extract_surface_boundary` 对带 `uvLoop` 的仿射平面曲面，省略 `edge` 或传 `boundary` 时返回整条闭合边界为单个精确 clamped 一次 NURBS（`controlPoints` 为各顶点加重复首点，`knots=[0,0,1,..,N-1,N,N]`，`domain=[0,N]`）；整数参数精确命中顶点、分段严格线性、闭合；其他 `edge` 选择器显式拒绝。矩形修剪原路径不变。实测 10×6 平面片 x≥4 裁剪边界 4 段闭环、整数参数与顶点一致、t=1/2 为中点；新增 `tests/test_boundary_curve_polygon.py`，MCP 描述/示例、README、台账同步。
 - 显示角度公差（F 增量）：`presentation.angular_effective_deviation` 对胶囊、圆柱/圆台、椭球、椭圆圆角盒、圆角盒、圆环/圆环段提取最大特征半径，按 `R*(1-cos(θ/2))` 换算保守弓高并与 `deviationMm` 取严；固定网格/未知族报告 `applied:false`。`get_display_mesh` 新增 `angularToleranceDeg`（0.1–180° 精确数字串），校验、参与游标指纹、返回 `effectiveDeviationMm` 与 `angularControl`（范围/适用族/保守半径）；`worker` 精度字段白名单同步放行。实测半径 5 圆柱 60°→有效 0.66987，5° 时三角数 292 高于仅 dev=2 的 48，角度变化触发 `STALE_CURSOR`，非法角度报 `INVALID_PARAMETER`；新增 `tests/test_display_angular.py`，MCP 描述、README、台账同步。
+- 胶囊垂直轴截面（F 增量）：`geometry.section_body` 的 capsule 分支支持垂直轴平面：按平面到胶囊中心轴向距离判定空/切点/圆柱段/半球端；圆柱段返回半径 r 圆盘，半球端返回精确根式半径 `sqrt(r²-excess²)` 与 `piFactor` 面积，并输出 `filledRegions` 圆盘；斜切与非法法向显式拒绝。实测 z=7 圆盘 r=2 面积 4π、z=9 半径 √3、z=0.5 半径 √(7/4)、z=10 切点、z=10.5 空；新增 `tests/test_capsule_section.py`，MCP 描述、README、台账同步。
 
 ### 11.3 本轮静态检查
 
-- Python：101 个文件 AST 解析与符号表未定义全局检查（0 问题）；54 个内核模块的 `from ... import` 与模块属性存在性交叉检查（0 问题，含函数内惰性 import 目标）。
+- Python：102 个文件 AST 解析与符号表未定义全局检查（0 问题）；54 个内核模块的 `from ... import` 与模块属性存在性交叉检查（0 问题，含函数内惰性 import 目标）。
 - 协议：101 个 MCP 工具名唯一；`Run`/`Add` 操作名与 worker 分派、feature 分支一致；C# `ReadOperations`(33) 与 worker 快照白名单(32) 逐项一致（`document_state` 宿主特判）；合并操作集差异仅为 `batch` 入口；全部 JSON 示例可解析；6 个 XML/XAML/项目文件可解析。
 - C#：6 个产品源文件经 Roslyn 语法树解析，0 语法错误、0 警告。
 - 空白与 `git diff --check`：除交接已说明的 `App.xaml` 第 7 行既有行尾空格外无新增问题。

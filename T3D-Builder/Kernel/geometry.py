@@ -1026,7 +1026,28 @@ def section_body(shape,f):
     if p['type']=='parallel_loft': return parallel_loft.section(p,f)
     if p['type']=='ellipsoid': return ellipsoid.section(p,f)
     if p['type']=='polygon_revolve': return polygon_revolve.section(p,f)
-    if p['type']=='capsule': unsupported('Capsule sections need piecewise circular and cylindrical intersection curves.')
+    if p['type']=='capsule':
+        if any(cross(norm,p['axis'])):
+            unsupported('Capsule sections currently require a plane perpendicular to the capsule axis; oblique sections are mixed cylindrical/spherical arcs.')
+        denominator=dot(norm,p['axis'])
+        if not denominator:
+            unsupported('Capsule section plane normal must have a nonzero component along the capsule axis.')
+        axial=dot(norm,sub(org,p['center']))/denominator
+        half=p['segmentHalfLength']; radius_val=p['radius']
+        if abs(axial)>half+radius_val:
+            return {'curves':[],'coplanar':[],'points':[],'filledRegions':[]}
+        center_point=add(p['center'],mul(p['axis'],axial)); center_uv=uv(f,center_point)
+        excess=abs(axial)-half
+        if excess>=radius_val:
+            return {'curves':[],'coplanar':[],'points':[center_uv],'filledRegions':[]}
+        radius_squared=radius_val**2 if excess<=0 else radius_val**2-excess**2
+        square_numerator,square_denominator=math.isqrt(radius_squared.numerator),math.isqrt(radius_squared.denominator)
+        radius=(Q(square_numerator,square_denominator)
+                if square_numerator*square_numerator==radius_squared.numerator
+                and square_denominator*square_denominator==radius_squared.denominator else {'sqrt':radius_squared})
+        circle={'type':'circle','center':center_uv,'radius':radius}
+        return {'curves':[circle],'coplanar':[],'points':[],
+                'filledRegions':[{'type':'disk','center':center_uv,'radius':radius,'areaMm2':{'piFactor':radius_squared}}]}
     signed=lambda x:dot(sub(x,org),norm)
     if p['type']=='curve_prism': return curve_solid.section(p,f)
     if p['type']=='polyhedron':
