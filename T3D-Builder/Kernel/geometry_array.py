@@ -104,6 +104,43 @@ def _polyline_transforms(spec, built, count):
     return transforms
 
 
+def _curve_transforms(spec, built, count):
+    """Parameter-spaced curve placements, optionally aligned to exact curve tangents."""
+    import spatial_curve
+    curve_id = spec.get('curveId')
+    curve = built['nodes'].get(curve_id, {}).get('curve')
+    if curve is None:
+        raise ModelError('INVALID_REFERENCE', 'curveId must select a spatial curve.', path='curveId')
+    orientation = spec.get('orientation', 'fixed')
+    if orientation not in ('fixed', 'tangent'):
+        raise ModelError('INVALID_PATTERN', 'orientation must be fixed or tangent.', path='orientation')
+    start = number(spec.get('startParameter', 0), built['parameters'])
+    end = number(spec.get('endParameter', 1), built['parameters'])
+    anchor = v(spec.get('anchor', [0, 0, 0]), 3, built['parameters'])
+    if orientation == 'fixed':
+        return [{'curvePlacement': {'curveId': curve_id,
+                 'parameter': f'({start})+({index})*(({end})-({start}))/({int(count)-1})',
+                 'anchor': spec.get('anchor', [0, 0, 0])}}
+                for index in range(1, count)]
+    source_axis = unit_direction(spec.get('alignAxis', [1, 0, 0]), built['parameters'], path='alignAxis')
+    transforms = []
+    for index in range(1, count):
+        parameter = start + Q(index, count - 1) * (end - start)
+        sample = spatial_curve.evaluate(curve, parameter)
+        tangent = sample['tangent']
+        if tangent == (Q(0), Q(0), Q(0)):
+            raise ModelError('INVALID_PATH', 'Curve tangent is zero at the requested array parameter.',
+                             parameter=str(parameter), path='curveId')
+        matrix = _rotation(source_axis, unit_direction(tangent, built['parameters'], path='curveId'))
+        translation = sub(anchor, _apply(matrix, anchor))
+        transforms.append({'matrix': [[str(component) for component in row] for row in matrix],
+                           'translation': [str(component) for component in translation],
+                           'curvePlacement': {'curveId': curve_id,
+                                              'parameter': f'({start})+({index})*(({end})-({start}))/({int(count)-1})',
+                                              'anchor': spec.get('anchor', [0, 0, 0])}})
+    return transforms
+
+
 def expand(spec, built, features):
     if not isinstance(spec, dict):
         raise ModelError('INVALID_PATTERN', 'spec must be an object.', path='spec')
@@ -135,15 +172,7 @@ def expand(spec, built, features):
                 raise ModelError('INVALID_PATTERN', 'Circular arrays require rotation.', path='rotation')
             transforms = [{'rotation': rotation} for _ in range(1, int(count))]
         elif kind == 'along_curve':
-            curve_id = spec.get('curveId')
-            if 'curve' not in built['nodes'].get(curve_id, {}):
-                raise ModelError('INVALID_REFERENCE', 'curveId must select a spatial curve.', path='curveId')
-            start = spec.get('startParameter', 0)
-            end = spec.get('endParameter', 1)
-            transforms = [{'curvePlacement': {'curveId': curve_id,
-                           'parameter': f'({start})+({index})*(({end})-({start}))/({int(count)-1})',
-                           'anchor': spec.get('anchor', [0, 0, 0])}}
-                          for index in range(1, int(count))]
+            transforms = _curve_transforms(spec, built, int(count))
         else:
             step = spec.get('step')
             if not isinstance(step, list) or len(step) != 3:
