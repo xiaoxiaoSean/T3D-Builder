@@ -941,12 +941,64 @@ def _shell_section(shape, frame):
             'points':[uv(frame,point) for point in points]}
 
 
+def _planar_union_section(parts, frame):
+    """Exact plane section of a union of planar convex cells.
+
+    The union boundary is obtained from ``polyhedron.boundary`` (shared internal
+    faces removed, T-junctions subdivided).  Each boundary polygon is convex, so
+    its intersection with a plane is empty, one contact point, one coplanar
+    face, or one exact segment; no triangulation diagonals appear in the output.
+    """
+    from collections import Counter
+
+    normal, origin = frame['normal'], frame['origin']
+    signed = lambda point: dot(sub(point, origin), normal)
+    segments, contacts, coplanar_edges = [], set(), Counter()
+    cells = [cell for part in parts for cell in ph.from_primitive(part)]
+    for face in ph.boundary(cells):
+        values = [signed(point) for point in face]
+        if all(value == 0 for value in values):
+            for first, second in zip(face, face[1:] + face[:1]):
+                coplanar_edges[tuple(sorted((first, second)))] += 1
+            continue
+        points = {point for point, value in zip(face, values) if not value}
+        for index, (first, second) in enumerate(zip(face, face[1:] + face[:1])):
+            a, b = values[index], values[(index + 1) % len(face)]
+            if a * b < 0:
+                points.add(add(first, mul(sub(second, first), a / (a - b))))
+        if len(points) >= 2:
+            ordered = sorted(points)
+            for first, second in zip(ordered, ordered[1:]):
+                if first != second:
+                    segments.append((first, second))
+        elif points:
+            contacts.update(points)
+    unique = sorted({tuple(sorted(segment)) for segment in segments})
+    coplanar = [edge for edge, count in coplanar_edges.items() if count == 1]
+
+    def on_segment(point, segment):
+        first, second = segment
+        direction = sub(second, first)
+        return not any(cross(direction, sub(point, first))) and all(
+            min(a, b) <= value <= max(a, b) for value, a, b in zip(point, first, second))
+
+    points = sorted(point for point in contacts
+                    if not any(on_segment(point, segment) for segment in unique + coplanar))
+    return {'curves': [line(uv(frame, a), uv(frame, b)) for a, b in unique],
+            'coplanar': [line(uv(frame, a), uv(frame, b)) for a, b in coplanar],
+            'points': [uv(frame, point) for point in points]}
+
+
 def section_body(shape,f):
     if shape.get('primitives') and all(part.get('type')=='surface_shell' for part in shape['primitives']):
         return _shell_section(shape,f)
-    if len(shape['primitives'])!=1: unsupported('Exact combined box plane sections are not yet implemented.')
-    p=shape['primitives'][0]; norm=f['normal']; org=f['origin']
+    parts=shape['primitives']; p=parts[0]; norm=f['normal']; org=f['origin']
     if p['type']=='csg': unsupported('General CSG solid sections require an exposed exact B-rep.')
+    if all(part.get('type') in ('box','polyhedron','prism') for part in parts):
+        oblique_prism = p['type']=='prism' and any(cross(norm,p['frame']['normal']))
+        if len(parts)>1 or oblique_prism:
+            return _planar_union_section(parts,f)
+    if len(parts)!=1: unsupported('Exact combined box plane sections are not yet implemented.')
     if p['type']=='parallel_loft': return parallel_loft.section(p,f)
     if p['type']=='ellipsoid': return ellipsoid.section(p,f)
     if p['type']=='polygon_revolve': return polygon_revolve.section(p,f)
