@@ -200,7 +200,44 @@ def build(doc,previous=None):
             elif kind=='project_curve':
                 source=nodes.get(s.get('sourceId'),{}).get('curve')
                 if source is None: raise ModelError('INVALID_REFERENCE','Select an existing 3D curve.')
-                if 'surfaceId' in s:
+                if 'faceId' in s or 'faceKey' in s:
+                    body=s.get('bodyId')
+                    if body not in active: raise ModelError('INVALID_REFERENCE','Select an active native solid for face projection.',path='bodyId')
+                    topology=native_topology.describe(active[body],body)
+                    requested=s.get('faceId',s.get('faceKey'))
+                    face=next((entry for entry in topology['faces'] if entry['id']==requested or entry.get('key')==requested),None)
+                    if face is None:
+                        raise ModelError('INVALID_REFERENCE','Select a face id or key from list_topology/query_topology.',path='faceId')
+                    surface_data=face['geometry']
+                    if surface_data.get('type')!='plane':
+                        unsupported('Curve projection onto a solid face currently supports planar faces only.')
+                    polygon=surface_data['boundary']; normal=surface_data['normal']; origin=polygon[0]
+                    from prism import location
+                    turns=[dot(cross(sub(polygon[index],polygon[index-1]),sub(polygon[(index+1)%len(polygon)],polygon[index])),normal)
+                           for index in range(len(polygon))]
+                    nonzero=[value for value in turns if value]
+                    if len(nonzero)>=2 and any(value*nonzero[0]<0 for value in nonzero):
+                        unsupported('Curve projection onto a concave planar face requires exact face-curve intersection splitting.')
+                    squared=dot(normal,normal)
+                    matrix=[[Q(int(i==j))-normal[i]*normal[j]/squared for j in range(3)] for i in range(3)]
+                    translation=mul(normal,dot(normal,origin)/squared)
+                    result=spatial_curve.transform(source,json_exact({'matrix':matrix,'translation':translation}),params)
+                    # In-plane linear coordinates for exact containment in the convex face polygon.
+                    reference=(Q(1),Q(0),Q(0)) if normal[0]==0 else ((Q(0),Q(1),Q(0)) if normal[1]==0 else (Q(0),Q(0),Q(1)))
+                    x_axis=cross(normal,reference); y_axis=cross(normal,x_axis)
+                    x_squared=dot(x_axis,x_axis); y_squared=dot(y_axis,y_axis)
+                    def flat(point):
+                        delta=sub(point,origin)
+                        return (dot(delta,x_axis)/x_squared, dot(delta,y_axis)/y_squared)
+                    face_loop=[flat(point) for point in polygon]
+                    if any(location(face_loop,flat(point))=='outside' for point in result['controlPoints']):
+                        raise ModelError('CURVE_OUTSIDE_TRIM','Projected curve control hull is not wholly inside the selected convex planar face.',
+                                         path='faceId',targetBodyId=body,targetFaceId=face['id'],
+                                         suggestion='Choose a larger convex face or split the curve at exact boundary intersections.')
+                    node['curve']=result
+                    node['projection']={'targetBodyId':body,'targetFaceId':face['id'],'targetFaceKey':face.get('key'),
+                                        'trimStatus':'exact_control_hull_inside_convex_face','normalSemantics':'orthogonal_to_face_plane'}
+                elif 'surfaceId' in s:
                     node['curve']=g.surface_ops.project_curve_to_patch(source,active[s['surfaceId']],params)
                     node['projection']={'targetSurfaceId':s['surfaceId'],'trimStatus':'exact_control_hull_inside_convex_trim',
                                         'normalSemantics':'orthogonal_to_supporting_plane'}

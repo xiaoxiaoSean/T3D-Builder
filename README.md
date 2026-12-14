@@ -214,7 +214,7 @@ MCP 写入同时传当前 `documentId` 与 `expectedRevision`。`deferRebuild=tr
 
 - `minimum_distance` 新增仿射平面修剪曲面之间的精确最短距离，穷举边-边、顶点-边及顶点到相对面内部投影候选；先用精确曲面求交捕获交叠和相切，返回最近点、平方距离和有理／根式距离。
 
-- `project_curve_to_plane` 也接受 `surfaceId`，可将空间有理曲线正交投影到有限仿射平面 B-spline 曲面。修剪边界为凸区域且投影控制点全在域内时，正权重控制网证明整条曲线位于修剪面内；超出时返回明确的 `CURVE_OUTSIDE_TRIM`，当前不做隐式裁剪。
+- `project_curve_to_plane` 也接受 `surfaceId` 或 `{bodyId,faceId}`：可将空间有理曲线正交投影到有限仿射平面 B-spline 曲面，或投影到原生实体的凸平面面（`faceId` 取自 `list_topology`/`query_topology`）。修剪边界/面多边形为凸区域且投影控制点全在域内时，正权重控制网证明整条曲线位于其中；超出时返回明确的 `CURVE_OUTSIDE_TRIM`，当前不做隐式裁剪；凹面与曲面支撑面仍显式未支持。
 
 - 工程图新增 `export_drawing_svg`，输出纯矢量 SVG，不进行栅格化或坐标舍入。支持直线、圆、点和端点三角函数为有理数的圆弧；非有限十进制坐标或不能精确表示的圆弧端点会明确失败。
 
