@@ -522,10 +522,11 @@
 - 显示角度公差（F 增量）：`presentation.angular_effective_deviation` 对胶囊、圆柱/圆台、椭球、椭圆圆角盒、圆角盒、圆环/圆环段提取最大特征半径，按 `R*(1-cos(θ/2))` 换算保守弓高并与 `deviationMm` 取严；固定网格/未知族报告 `applied:false`。`get_display_mesh` 新增 `angularToleranceDeg`（0.1–180° 精确数字串），校验、参与游标指纹、返回 `effectiveDeviationMm` 与 `angularControl`（范围/适用族/保守半径）；`worker` 精度字段白名单同步放行。实测半径 5 圆柱 60°→有效 0.66987，5° 时三角数 292 高于仅 dev=2 的 48，角度变化触发 `STALE_CURSOR`，非法角度报 `INVALID_PARAMETER`；新增 `tests/test_display_angular.py`，MCP 描述、README、台账同步。
 - 胶囊垂直轴截面（F 增量）：`geometry.section_body` 的 capsule 分支支持垂直轴平面：按平面到胶囊中心轴向距离判定空/切点/圆柱段/半球端；圆柱段返回半径 r 圆盘，半球端返回精确根式半径 `sqrt(r²-excess²)` 与 `piFactor` 面积，并输出 `filledRegions` 圆盘；斜切与非法法向显式拒绝。实测 z=7 圆盘 r=2 面积 4π、z=9 半径 √3、z=0.5 半径 √(7/4)、z=10 切点、z=10.5 空；新增 `tests/test_capsule_section.py`，MCP 描述、README、台账同步。
 - 平面截面闭合轮廓/填充区域与整数精确性修复（F/H 增量）：`_planar_union_section` 新增 `_planar_section_loops`，在端点度数均 2 且无共面面时把精确线段链成 CCW UV 环，按精确 `prism.location` 嵌套得到外环/孔、深度与父环，返回 `loops` 与 `polygon`/`polygonWithHoles` 的 `filledRegions`（面积精确）。实测两分离箱体双外环 4+4、6×6 方框截面外环 36/孔 4/区域 32、斜切三棱柱矩形 40/3、侧切矩形 9、共面时 loops 为空。另修复 `polyhedron.volume`、`clip`、`_clip_polygon` 中 int/int 除法产生浮点的问题（改 `/Q(6)`、`x/Q(x-y)`、`/Q(120)`），整数坐标边界/裁剪/体积现全程精确；新增 `tests/test_section_loops.py` 与 `tests/test_polyhedron_exact.py`，MCP 描述、README、台账同步。
+- 装配实例显示网格（F/E 增量）：`get_display_mesh` 的 `bodyId` 接受 occurrence：取源零件/导入网格的演示网格，按 `worldPlacement` 精确刚体变换顶点，响应增加 `sourceBodyId` 与 `coordinateSystem: assembly`（零件/网格为 `part`），组实例显式 `INVALID_REFERENCE`；实例放置纳入游标指纹。实测平移实例 (10,20,30) 顶点范围 [10,12]×[20,22]×[30,32]、90° 旋转实例顶点正确旋转、组实例报错；新增 `tests/test_display_occurrence.py`，MCP 描述、README、台账同步。
 
 ### 11.3 本轮静态检查
 
-- Python：104 个文件 AST 解析与符号表未定义全局检查（0 问题）；54 个内核模块的 `from ... import` 与模块属性存在性交叉检查（0 问题，含函数内惰性 import 目标）。
+- Python：105 个文件 AST 解析与符号表未定义全局检查（0 问题）；54 个内核模块的 `from ... import` 与模块属性存在性交叉检查（0 问题，含函数内惰性 import 目标）。
 - 协议：101 个 MCP 工具名唯一；`Run`/`Add` 操作名与 worker 分派、feature 分支一致；C# `ReadOperations`(33) 与 worker 快照白名单(32) 逐项一致（`document_state` 宿主特判）；合并操作集差异仅为 `batch` 入口；全部 JSON 示例可解析；6 个 XML/XAML/项目文件可解析。
 - C#：6 个产品源文件经 Roslyn 语法树解析，0 语法错误、0 警告。
 - 空白与 `git diff --check`：除交接已说明的 `App.xaml` 第 7 行既有行尾空格外无新增问题。

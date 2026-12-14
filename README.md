@@ -217,6 +217,7 @@ MCP 写入同时传当前 `documentId` 与 `expectedRevision`。`deferRebuild=tr
 
 - `trim_surface` 现支持**按平面裁剪**：`spec={surfaceId,plane:planeId|{origin,normal,xAxis},keep?:positive|negative}` 对仿射平面曲面做精确半空间裁剪。平面半空间被转换为 UV 中的精确线性不等式，与当前矩形或 `uvLoop` 区域做有理多边形裁剪，结果多边形成为新的修剪区域（`keep` 默认 `positive`，即 `dot(planeNormal,p-planeOrigin)>=0`）。无正面积区域返回 `EMPTY_TRIM`；非仿射/弯曲曲面返回 `UNSUPPORTED_EXACT_OPERATION`；同时提供 `plane` 与 `planeId` 报错。源曲面保留，可继续加厚、求交、投影或导出。
 - `get_display_mesh` 新增可选 `angularToleranceDeg`（0.1–180°，精确数字字符串）：对胶囊、圆柱/圆台、椭球、椭圆圆角盒、圆角盒与圆环等由弦高驱动的解析族，取形状最大特征半径把最大角度步长换算为保守弓高，并与 `deviationMm` 取更严者作为有效弦高；固定网格族（一般张量积曲面、部分派生实体网格）仍为源族相关。响应返回 `angularToleranceDeg`、`effectiveDeviationMm` 与 `angularControl`（范围、适用族、保守半径）；角度变化会使分页游标失效。显示精度仍仅影响演示网格，不改变精确几何。
+- `get_display_mesh` 的 `bodyId` 现也接受**装配实例 ID**：对源零件/导入网格生成演示网格，并按精确刚体世界放置变换顶点；响应增加 `sourceBodyId` 与 `coordinateSystem: assembly`（零件/网格为 `part`），组实例无几何而显式返回 `INVALID_REFERENCE`；实例放置参与游标指纹，移动实例后旧游标失效。
 - `extract_surface_boundary` 现支持**多边形 UV 修剪的边界提取**：对仿射平面曲面的多边形/平面裁剪区域，省略 `edge` 或传 `edge:"boundary"` 返回整条闭合边界为单个精确 clamped 一次 NURBS——整数参数 `0..N` 精确落在各多边形顶点，末控制点重复首顶点闭合，每段严格线性；其他 `edge` 选择器返回 `UNSUPPORTED_EXACT_OPERATION`。矩形修剪仍按 `uMin/uMax/vMin/vMax` 提取精确等参样条边并保留权重/节点。
 - `project_curve_to_plane` 也接受 `surfaceId` 或 `{bodyId,faceId}`：可将空间有理曲线正交投影到有限仿射平面 B-spline 曲面，或投影到原生实体的凸平面面（`faceId` 取自 `list_topology`/`query_topology`）。修剪边界/面多边形为凸区域且投影控制点全在域内时，正权重控制网证明整条曲线位于其中；超出时返回明确的 `CURVE_OUTSIDE_TRIM`，当前不做隐式裁剪；凹面与曲面支撑面仍显式未支持。
 

@@ -739,8 +739,15 @@ class Session:
         elif op not in ('set_parameters','check_floating_cantilever'): reject_precision_fields(a)
         if op=='display_mesh':
             ident=a['bodyId']; node=self.built['nodes'].get(ident,{})
-            shape=node.get('shape') or node.get('mesh')
-            if shape is None: raise ModelError('INVALID_REFERENCE','Select native geometry or an imported mesh.')
+            occurrence=node.get('occurrence'); placement=None; source_id=ident; source_node=node
+            if occurrence is not None:
+                part_id=occurrence.get('partId')
+                if part_id is None:
+                    raise ModelError('INVALID_REFERENCE','Select an occurrence with geometry; group occurrences have no display mesh.')
+                placement=occurrence['worldPlacement']; source_id=part_id
+                source_node=self.built['nodes'].get(part_id,{})
+            shape=source_node.get('shape') or source_node.get('mesh')
+            if shape is None: raise ModelError('INVALID_REFERENCE','Select native geometry, an imported mesh or a geometry occurrence.')
             deviation=number(a.get('deviationMm','0.02'),{})
             if not Q(1,10000)<=deviation<=100: raise ModelError('INVALID_PARAMETER','Display deviation must be between 0.0001 and 100 mm.')
             angular=None
@@ -755,6 +762,8 @@ class Session:
             if kind not in ('vertices','triangles') or type(limit) is not int or not 1<=limit<=5000:
                 raise ModelError('INVALID_QUERY','pageKind must be vertices or triangles; limit must be 1..5000.')
             fingerprint_payload={'bodyId':ident,'shape':shape,'deviation':deviation}
+            if placement is not None:
+                fingerprint_payload['placement']=placement
             if angular is not None:
                 fingerprint_payload.update({'angularToleranceDeg':angular,'effectiveDeviation':repr(effective_deviation)})
             fingerprint=hashlib.sha256(json.dumps(json_exact(fingerprint_payload),sort_keys=True,separators=(',',':')).encode('utf8')).hexdigest()
@@ -772,10 +781,14 @@ class Session:
                     raise ModelError('INVALID_CURSOR','Use the cursor from the preceding display mesh page.') from None
             rendered=self.mesh_cache.get(fingerprint)
             if rendered is None:
-                if 'mesh' in node:
-                    source=node['mesh']; rendered={'vertices':[tuple(map(float,point)) for point in source['vertices']],
+                if 'mesh' in source_node:
+                    source=source_node['mesh']; rendered={'vertices':[tuple(map(float,point)) for point in source['vertices']],
                                                   'triangles':[index for face in source['faces'] for index in face]}
                 else: rendered=display_mesh(shape,effective_deviation)
+                if placement is not None:
+                    origin=placement['origin']; axes=[placement[key] for key in ('xAxis','yAxis','normal')]
+                    rendered['vertices']=[tuple(origin[axis]+sum(axes[j][axis]*vertex[j] for j in range(3)) for axis in range(3))
+                                          for vertex in rendered['vertices']]
                 normals=[[0.0,0.0,0.0] for _ in rendered['vertices']]
                 for i in range(0,len(rendered['triangles']),3):
                     indices=rendered['triangles'][i:i+3]
@@ -792,7 +805,9 @@ class Session:
             if end<total:
                 cursor=base64.urlsafe_b64encode(json.dumps({'fingerprint':fingerprint,'kind':kind,'offset':end},separators=(',',':')).encode('utf8')).decode('ascii')
             values=({'vertices':rendered['vertices'][offset:end],'normals':rendered['normals'][offset:end]} if kind=='vertices' else {'indices':rendered['triangles'][3*offset:3*end]})
-            return {'bodyId':ident,'sourceKind':'presentation_mesh','approximate':True,'precisionGuarantee':'source_family_dependent','units':'mm',
+            return {'bodyId':ident,'sourceBodyId':source_id,
+                    'coordinateSystem':'assembly' if occurrence is not None else 'part',
+                    'sourceKind':'presentation_mesh','approximate':True,'precisionGuarantee':'source_family_dependent','units':'mm',
                     'pageKind':kind,'offset':offset,'vertexCount':len(rendered['vertices']),
                     'triangleCount':len(rendered['triangles'])//3,'nextCursor':cursor,
                     'angularToleranceDeg':angular,'effectiveDeviationMm':effective_deviation,
