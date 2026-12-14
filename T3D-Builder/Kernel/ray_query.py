@@ -48,7 +48,7 @@ caller. The adapter follows the existing worker build-state contract.
 from functools import cmp_to_key
 from math import isqrt
 
-from sketch import Q, ModelError, add, cross, dot, sub, number, parameters, json_exact
+from sketch import Q, ModelError, add, cross, dot, sub, number, parameters, json_exact, unsupported
 
 
 WORKER_OPERATION = 'query_ray'
@@ -632,6 +632,58 @@ def _encode(value):
     return value
 
 
+def _graph_solid_ray(p, origin, direction, params):
+    """Exact vertical (world Z) ray contacts for a certified graph solid.
+
+    The solid is {z between f(x,y) and f(x,y)+displacement} over a certified
+    affine XY parameterization.  Horizontal rays would require polynomial roots
+    and remain unsupported.  Hit normals are outward gradients of the lower and
+    upper graph level sets, computed from exact surface partial derivatives.
+    """
+    if direction[0] or direction[1]:
+        unsupported('Graph-solid ray intersection currently supports vertical rays along world Z only.')
+    import surface
+    import surface_ops
+    patch = p['patch']
+    a, du, dv, det = surface_ops.certify_graph(patch)
+    u, v = surface_ops.graph_parameters(patch, origin)
+    s = patch['surface']
+    (u0, u1), (v0, v1) = surface_ops.domains(patch)
+    def boundary(z, normal):
+        t = (z - origin[2]) / direction[2]
+        if t < 0:
+            return None
+        point = (origin[0], origin[1], z)
+        sign = dot(normal, direction)
+        classification = 'entry' if sign < 0 else 'exit' if sign > 0 else 'tangent'
+        return {'parameter': t, 'point': point, 'normal': normal, 'normals': [normal],
+                'normalSemantics': 'outwardUnnormalizedGraphGradient', 'surfaces': [],
+                'singularSurfaces': [], 'classification': classification}
+    if not (u0 <= u <= u1 and v0 <= v <= v1):
+        return {'status': 'ok', 'hits': [], 'overlaps': [], 'originState': 'outside',
+                'comparison': 'exactPolynomialGraphLevelSets', 'representation': 'graph_solid_vertical_ray'}
+    z0 = surface.evaluate_surface(s, u, v)[2]
+    z1 = z0 + p['displacement']
+    partial_u = surface._partial(s, u, v, 'u')
+    partial_v = surface._partial(s, u, v, 'v')
+    fu = partial_u[2] * (u1 - u0)
+    fv = partial_v[2] * (v1 - v0)
+    fx = (fu * dv[1] - fv * du[1]) / det
+    fy = (-fu * dv[0] + fv * du[0]) / det
+    lower_normal = (fx, fy, Q(-1))
+    upper_normal = (-fx, -fy, Q(1))
+    lower, upper = (z0, z1) if z0 <= z1 else (z1, z0)
+    hits = [hit for z, normal in ((lower, lower_normal), (upper, upper_normal))
+            if (hit := boundary(z, normal)) is not None]
+    hits.sort(key=lambda hit: hit['parameter'])
+    if lower <= origin[2] <= upper:
+        origin_state = 'boundary' if origin[2] in (lower, upper) else 'inside'
+    else:
+        origin_state = 'outside'
+    return {'status': 'ok', 'hits': hits, 'overlaps': [], 'originState': origin_state,
+            'comparison': 'exactPolynomialGraphLevelSets', 'representation': 'graph_solid_vertical_ray'}
+
+
 def _planar_union(parts, origin, direction):
     """Exact fixed-hit ray query for prism solids and planar cell unions.
 
@@ -721,6 +773,8 @@ def intersect(shape, origin, direction, params=None):
     if not any(direction):
         raise ModelError('INVALID_DIRECTION', 'Ray direction must be nonzero.')
     parts = _parts(shape)
+    if len(parts) == 1 and parts[0].get('type') == 'graph_solid':
+        return _graph_solid_ray(parts[0], origin, direction, params)
     if parts and all(part.get('type') in ('box', 'polyhedron', 'prism') for part in parts) \
             and (len(parts) > 1 or any(part.get('type') == 'prism' for part in parts)):
         return _planar_union(parts, origin, direction)
