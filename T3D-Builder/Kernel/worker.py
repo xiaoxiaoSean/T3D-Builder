@@ -455,6 +455,11 @@ def distance_shape(ident,built):
 
 def measure(a,built):
     ident=a['bodyId']; n=built['nodes'].get(ident,{})
+    if 'curve' in n and 'otherBodyId' not in a:
+        return with_units(a,{'sourceKind':'curve','geometryKind':'curve',
+                             'closed':n['curve']['start']==n['curve']['end'],
+                             'bounds':spatial_curve.bounds(n['curve']),
+                             **spatial_curve.measure_length(n['curve'])})
     if 'otherBodyId' in a:
         first=distance_shape(ident,built); second=distance_shape(a['otherBodyId'],built)
         first_mesh=first.get('sourceKind')=='mesh'; second_mesh=second.get('sourceKind')=='mesh'
@@ -871,7 +876,9 @@ class Session:
             return {'curveId':a['curveId'],'parameter':parameter,**spatial_curve.evaluate(curve,parameter)}
         if op=='inspect_geometry':
             curve=self.built['nodes'].get(a['id'],{}).get('curve')
-            if curve is not None: return with_units(a,{'geometryKind':'curve','closed':curve['start']==curve['end'],'bounds':spatial_curve.bounds(curve)})
+            if curve is not None:
+                return with_units(a,{'geometryKind':'curve','closed':curve['start']==curve['end'],
+                                     'bounds':spatial_curve.bounds(curve),**spatial_curve.measure_length(curve)})
             shape=self.built['nodes'].get(a['id'],{}).get('shape')
             if shape is None: raise ModelError('INVALID_REFERENCE','Select a native geometry feature.')
             result=geometry_info(shape)

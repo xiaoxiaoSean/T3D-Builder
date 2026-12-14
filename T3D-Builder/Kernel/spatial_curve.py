@@ -10,7 +10,7 @@ Only sample converts coordinates to float, exclusively for display.
 from copy import deepcopy
 from math import isqrt
 
-from sketch import Q, ModelError, number, v
+from sketch import Q, ModelError, number, v, dot, sub
 import surface
 
 
@@ -217,6 +217,52 @@ def bounds(curve):
                 parameterMap='t = interval[0] + (interval[1] - interval[0]) * s',
                 coefficientOrder='ascending', endpointCandidates='both_limits_of_each_span_and_selected_domain_endpoints',
                 spans=spans)
+
+
+def _length_term(first, second):
+    delta=sub(second,first); squared=dot(delta,delta)
+    if not squared: return None
+    numerator,denominator=isqrt(squared.numerator),isqrt(squared.denominator)
+    length=(Q(numerator,denominator) if numerator*numerator==squared.numerator
+            and denominator*denominator==squared.denominator else {'sqrt':squared})
+    return {'start':first,'end':second,'lengthSquaredMm2':squared,'lengthMm':length}
+
+
+def measure_length(curve):
+    """Exact length for piecewise-linear curves; exact bounds for nonlinear arcs.
+
+    Degree-1 rational NURBS are straight on every knot span, so their length is
+    an exact sum of rational or single-radical segment lengths.  For higher
+    degrees the arc length is generally not an elementary/rational quantity:
+    the exact chord is a lower bound and the control-polygon length an upper
+    bound (positive weights place each span inside its control hull).
+    """
+    u0,u1=curve['domain']
+    if curve['degree']==1:
+        breaks=sorted({u0,u1}|{knot for knot in curve['knots'] if u0<knot<u1})
+        points=[evaluate(curve,parameter)['point'] for parameter in breaks]
+        terms=[term for first,second in zip(points,points[1:]) if (term:=_length_term(first,second)) is not None]
+        result={'lengthStatus':'exact_piecewise_linear','segmentCount':len(terms),'lengthTermsMm':terms}
+        if all(isinstance(term['lengthMm'],Q) for term in terms):
+            result['lengthMm']=sum((term['lengthMm'] for term in terms),Q(0))
+            result['lengthStatus']='exact_rational'
+        else:
+            result['lengthStatus']='exact_sum_of_radicals'
+        return result
+    start=evaluate(curve,u0)['point']; end=evaluate(curve,u1)['point']
+    chord=_length_term(start,end)
+    controls=list(curve['controlPoints'])
+    control_terms=[term for first,second in zip(controls,controls[1:])
+                   if (term:=_length_term(first,second)) is not None]
+    result={'lengthStatus':'bounded_arc_length','segmentCount':len(control_terms),
+            'chordLengthMm':chord['lengthMm'] if chord else Q(0),
+            'chordLengthSquaredMm2':chord['lengthSquaredMm2'] if chord else Q(0),
+            'controlPolygonLengthTermsMm':control_terms,
+            'note':'Nonlinear rational arc length is generally not rational; chordLengthMm is an exact lower '
+                   'bound and the control-polygon term sum an exact upper bound.'}
+    if all(isinstance(term['lengthMm'],Q) for term in control_terms):
+        result['controlPolygonLengthMm']=sum((term['lengthMm'] for term in control_terms),Q(0))
+    return result
 
 
 def sample(curve):

@@ -162,7 +162,7 @@ MCP 写入同时传当前 `documentId` 与 `expectedRevision`。`deferRebuild=tr
 
 ## 3D 空间曲线
 
-`create_spatial_curve` 创建独立三维 Bezier/NURBS 特征，支持正有理权重、节点向量与参数域裁剪。`evaluate_spatial_curve` 返回精确点和未归一化导向量。`transform_spatial_curve` 用有理 3×3 矩阵与平移创建关联派生曲线。`get_document_state.curveIds` 列出曲线，`inspect_geometry` 给出精确界或明确定义的符号驻点集，并单独标记控制网包围盒。空间曲线显示为线框，保存于 `.t3bp` 完整特征历史中。
+`create_spatial_curve` 创建独立三维 Bezier/NURBS 特征，支持正有理权重、节点向量与参数域裁剪。`evaluate_spatial_curve` 返回精确点和未归一化导向量。`transform_spatial_curve` 用有理 3×3 矩阵与平移创建关联派生曲线。`get_document_state.curveIds` 列出曲线，`inspect_geometry` 给出精确界或明确定义的符号驻点集，并单独标记控制网包围盒。空间曲线显示为线框，保存于 `.t3bp` 完整特征历史中。`measure` 与 `inspect_geometry` 现可测量空间曲线长度：一次有理 NURBS 按节点断点给出**精确分段线性长度**（各段长度可为有理数或单个根式；全为有理段时 `lengthMm` 为精确和，否则返回精确 `lengthTermsMm` 与 `lengthStatus=exact_sum_of_radicals`）；高次曲线返回 `bounded_arc_length`，包含精确弦长下界 `chordLengthMm` 与控制多边形长度上界项 `controlPolygonLengthTermsMm`（非线性有理弧长通常非有理数，不做浮点冒充）。
 
 
 ## 当前源码扩展
