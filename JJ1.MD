@@ -508,10 +508,11 @@
 - OBJ 导出拓扑修复（K-P0 修复）：此前 `presentation.obj` 直接把三角化结果按面写入独立顶点，导出的 OBJ 每个三角形互不共享索引，切片软件/严格读取器会判为"非流形边/空壳"（三角形面片 islands）。现在每个对象导出前按精确 float 位置焊接重合顶点并重映射索引，保持原几何不变但生成连续水密索引拓扑；对用户实际导出的 39 对象模型做独立文本分析验证：焊接后每个对象所有无向边恰好被使用两次、无退化边。新增 `tests/test_obj_export.py`，README/台账同步。随后按 Orca 系解析器要求改为先写全部顶点再写对象/面，并用 Creality Print（Orca 分支）CLI 配 Ender-3 V3 SE 预设实际切片成功验证（退出码 0、生成 G-code）。
 - FDM 3D 打印友好模式（J 增量）：`.t3bp` 增加项目级 `fdmFriendly` 字段（默认开启；旧项目打开时自动写入开启设置并启用）；窗口顶部“停止 MCP”右侧新增项目级状态开关“启动FDM 3D打印友好模式：开/关”（非动作按钮，状态随项目保存）；`set_fdm_friendly` 非几何写操作更新状态。开启时 `get_modeling_guide`/`get_modeling_capabilities` 返回细化的 FDM 可打印性提示（45°悬垂、桥接/支撑、壁厚/最小特征、孔与螺纹、配合间隙、翘曲/姿态、封闭空腔、文字浮雕、输出前检查等），并在每 10 个工具步骤的响应中注入 `fdmMode` 再次提示；关闭时替换为“本模型可以自由设计，无需考虑 FDM 3D 打印”。已用 fd 实际启动 MCP 验证 guide 开关状态与第 10 步注入节奏。新增 `tests/test_fdm_mode.py`。
 - FDM 浮空悬臂检测（B/K 增量）：新增 `printability.py`，按 Orca 思路把实体切成水平层（默认 0.2 mm）、栅格化（0.5 mm）并以 `layerHeight*tan(45°)` 的支撑半径判定不支持区域，聚类后返回实体、层范围、毫米包围盒、质心、估计面积/体积与单元数。新增 `check_floating_cantilever` 读工具；导出 STL/OBJ/3MF/STEP/IGES 前强制检测，发现悬臂返回 `PRINTABILITY_CHECK_FAILED` 且不写文件，`skipFloatingCantileverCheck=true` 可显式跳过；桌面导出弹窗列出位置供确认跳过。FDM 模式开启时每 5 次模型操作自动附加 `fdmFloatingCheck`。已实测 L 形悬臂：检测到 z≈10–10.2 mm、x 2.5–10 mm 的悬臂区域，导出被阻止且文件未生成，跳过标志后可导出；同时修复 `model_consistency` wrapper 未透传 `minWallMm` 的调用参数错误。新增 `tests/test_printability.py`。
+- 沿折线精确弧长/切向阵列（E 增量）：`array_geometry` 新增 `kind=along_polyline`，支持 `pathPoints`（2..128）、`count`、`startOffsetMm`、`spacingMm`、`anchor`、`alignAxis` 与 `orientation=translate|tangent`。逐段长度要求精确有理（否则 `UNSUPPORTED_EXACT_OPERATION`），按精确弧长定位；切向模式构造精确有理旋转矩阵把 `alignAxis` 对齐到出射段切向并绕 `anchor` 放置。放置矩阵/平移在调用时展开为精确值（修改路径参数不自动重解，需重建阵列）。新增 `tests/test_polyline_array.py`，MCP 描述、示例、README 与台账同步。
 
 ### 11.3 本轮静态检查
 
-- Python：88 个文件 AST 解析与符号表未定义全局检查（0 问题）；53 个内核模块的 `from ... import` 与模块属性存在性交叉检查（0 问题，含函数内惰性 import 目标）。
+- Python：89 个文件 AST 解析与符号表未定义全局检查（0 问题）；53 个内核模块的 `from ... import` 与模块属性存在性交叉检查（0 问题，含函数内惰性 import 目标）。
 - 协议：101 个 MCP 工具名唯一；`Run`/`Add` 操作名与 worker 分派、feature 分支一致；C# `ReadOperations`(33) 与 worker 快照白名单(32) 逐项一致（`document_state` 宿主特判）；合并操作集差异仅为 `batch` 入口；全部 JSON 示例可解析；6 个 XML/XAML/项目文件可解析。
 - C#：6 个产品源文件经 Roslyn 语法树解析，0 语法错误、0 警告。
 - 空白与 `git diff --check`：除交接已说明的 `App.xaml` 第 7 行既有行尾空格外无新增问题。
