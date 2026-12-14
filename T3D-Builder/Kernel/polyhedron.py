@@ -90,7 +90,7 @@ def make(faces, *, require_closed=True):
 
 
 def volume(p):
-    return sum(dot(face[0], cross(face[i], face[i+1])) for face in p['faces'] for i in range(1, len(face)-1)) / 6
+    return sum(dot(face[0], cross(face[i], face[i+1])) for face in p['faces'] for i in range(1, len(face)-1)) / Q(6)
 
 
 def measure(p):
@@ -106,7 +106,7 @@ def measure(p):
             combined=add(add(a,b),c)
             for row in range(3):
                 for column in range(3):
-                    moment[row][column]+=det*(combined[row]*combined[column]+a[row]*a[column]+b[row]*b[column]+c[row]*c[column])/120
+                    moment[row][column]+=det*(combined[row]*combined[column]+a[row]*a[column]+b[row]*b[column]+c[row]*c[column])/Q(120)
             for k in range(3):
                 sums[k] += det*(a[k]+b[k]+c[k])
             area_vector = add(area_vector, cross(sub(b,a), sub(c,a)))
@@ -151,7 +151,7 @@ def clip(p, normal, offset):
                 out.append(a)
                 if x == 0: cut.add(a)
             if x*y < 0:
-                q = add(a,mul(sub(b,a),x/(x-y))); out.append(q); cut.add(q)
+                q = add(a,mul(sub(b,a),x/Q(x-y))); out.append(q); cut.add(q)
         unique = list(dict.fromkeys(out))
         if len(unique) >= 3:
             n,_ = plane(face); ordered = hull(unique,n)
@@ -223,7 +223,7 @@ def _clip_polygon(poly,n,w):
     for a,b in zip(poly,poly[1:]+poly[:1]):
         x,y=dot(n,a)-w,dot(n,b)-w
         if x<=0: out.append(a)
-        if x*y<0: out.append(add(a,mul(sub(b,a),x/(x-y))))
+        if x*y<0: out.append(add(a,mul(sub(b,a),x/Q(x-y))))
     out=list(dict.fromkeys(out))
     if len(out)<3: return []
     if not any(any(cross(sub(out[i],out[0]),sub(out[j],out[0]))) for i,j in combinations(range(1,len(out)),2)): return []

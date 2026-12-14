@@ -965,6 +965,73 @@ def _shell_section(shape, frame):
             'points':[uv(frame,point) for point in points]}
 
 
+def _planar_section_loops(segments, frame):
+    """Chain exact section segments into oriented closed UV loops and regions.
+
+    Only two-manifold point incidence is chained; touching loops at a point or
+    ambiguous junctions leave ``loops``/``filledRegions`` empty while the
+    unordered ``curves`` remain available.  Loops are normalised CCW, nesting
+    is resolved by exact point-in-polygon tests, and even-depth loops become
+    filled regions with their immediate odd-depth holes subtracted.
+    """
+    from prism import location
+    adjacency={}
+    for first,second in segments:
+        adjacency.setdefault(first,[]).append(second)
+        adjacency.setdefault(second,[]).append(first)
+    if any(len(neighbors)!=2 for neighbors in adjacency.values()):
+        return [],[]
+    remaining={tuple(sorted(segment)) for segment in segments}
+    raw_loops=[]
+    while remaining:
+        first,second=min(remaining)
+        remaining.remove(tuple(sorted((first,second))))
+        loop=[first,second]; previous,current=first,second
+        while current!=first:
+            following=[point for point in adjacency[current] if point!=previous]
+            if len(following)!=1:
+                return [],[]
+            following=following[0]; edge=tuple(sorted((current,following)))
+            if edge not in remaining:
+                return [],[]
+            remaining.remove(edge); loop.append(following); previous,current=current,following
+        if len(loop)<4:
+            return [],[]
+        raw_loops.append(loop[:-1])
+    raw_loops.sort(key=lambda polygon: (min(polygon),len(polygon)))
+    polygons=[]
+    for loop in raw_loops:
+        uv_points=[tuple(uv(frame,point)) for point in loop]
+        signed=sum(uv_points[index][0]*uv_points[(index+1)%len(uv_points)][1]
+                   -uv_points[(index+1)%len(uv_points)][0]*uv_points[index][1]
+                   for index in range(len(uv_points)))/2
+        if signed<0:
+            uv_points=list(reversed(uv_points)); signed=-signed
+        if signed==0:
+            return [],[]
+        polygons.append((uv_points,signed))
+    loops=[]; parents=[]
+    for index,(points,area) in enumerate(polygons):
+        containers=[other for other,(other_points,other_area) in enumerate(polygons)
+                    if other!=index and other_area>area and location(other_points,points[0])=='inside']
+        depth=len(containers)
+        parent=min(containers,key=lambda other:polygons[other][1]) if containers else None
+        loops.append({'points':[list(point) for point in points],'areaMm2':area,
+                      'role':'outer' if depth%2==0 else 'hole','depth':depth,'parentIndex':parent})
+        parents.append(parent)
+    regions=[]
+    for index,loop in enumerate(loops):
+        if loop['role']!='outer':
+            continue
+        holes=[other for other in range(len(loops)) if loops[other]['role']=='hole' and parents[other]==index]
+        area=loop['areaMm2']-sum(loops[other]['areaMm2'] for other in holes)
+        entry={'type':'polygonWithHoles' if holes else 'polygon','outer':loop['points'],'areaMm2':area}
+        if holes:
+            entry['holes']=[loops[other]['points'] for other in holes]
+        regions.append(entry)
+    return loops,regions
+
+
 def _planar_union_section(parts, frame):
     """Exact plane section of a union of planar convex cells.
 
@@ -1008,9 +1075,13 @@ def _planar_union_section(parts, frame):
 
     points = sorted(point for point in contacts
                     if not any(on_segment(point, segment) for segment in unique + coplanar))
+    loops,regions=[],[]
+    if unique and not coplanar:
+        loops,regions=_planar_section_loops(unique,frame)
     return {'curves': [line(uv(frame, a), uv(frame, b)) for a, b in unique],
             'coplanar': [line(uv(frame, a), uv(frame, b)) for a, b in coplanar],
-            'points': [uv(frame, point) for point in points]}
+            'points': [uv(frame, point) for point in points],
+            'loops': loops, 'filledRegions': regions}
 
 
 def section_body(shape,f):

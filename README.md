@@ -236,6 +236,7 @@ MCP 写入同时传当前 `documentId` 与 `expectedRevision`。`deferRebuild=tr
 - `query_plane` 的 section 模式现在支持多边形壳体，按精确平面谓词返回壳面交线、孤立点和共面边界。关联工程图剖视复用该结果。
 - `query_plane` 的 section 模式现支持**平面单元并集**（多个 box/polyhedron/prism 凸单元）与**斜切直棱柱**：由 `polyhedron.boundary` 得到精确并集边界面，每个凸面与平面求交至多产生一条精确线段（无三角化对角线），共面面贡献其边界边，孤立切触单独报告；单箱体/单凸多面体/平行棱柱保持原有凸轮廓语义。混合曲面与平面单元的多实体截面仍显式未支持。
 - `query_plane` 的 section 模式新增**胶囊垂直轴截面**：垂直胶囊轴的平面切出精确圆盘——圆柱段半径为 `r`，半球端为 `sqrt(r²-excess²)`（精确根式半径与 `piFactor` 面积），极点处返回孤立切点，超出返回空；斜切胶囊仍显式未支持，并返回 `filledRegions` 圆盘区域。
+- `query_plane` 的平面并集截面现额外返回**有序闭合轮廓与填充区域**：当截面线段在每个端点均恰有两条边（无歧义交点、无共面面）时，按精确链式连接成 UV 闭合环并统一为逆时针；通过精确点在多边形内判定解析嵌套，偶数层为外环、奇数层为孔并挂到最小包含外环；`loops` 给出 `points`、`areaMm2`、`role`、`depth`、`parentIndex`，`filledRegions` 给出 `polygon` 或 `polygonWithHoles`（扣除直接孔后的精确面积）。含共面面或歧义交点时保持 `loops`/`filledRegions` 为空，`curves` 仍可用。同时修复 `polyhedron.boundary`/`clip`/`volume` 在整数坐标下因 Python 整数除法产生浮点的潜在精度缺陷，现全部保持精确有理数。
 - `query_plane` 的 projection 模式现对**平面单元实体**（box/polyhedron/prism 及其并集）在任意视向下输出精确可见/隐藏边：复用 `hidden_line` 的闭实体自遮挡区间，只在可见性变化处分割边，投影成点的边省略；主视向的箱体/棱柱结果与原实现一致（4 可见/4 隐藏或端盖环）。轴向圆柱与椭球投影保持不变。关联工程图投影同步获得任意视向的平面实体隐藏线。
 
 - `measure` 和 `inspect_geometry` 对多边形壳体返回精确表面积、真实边界包围盒、面数和开口边；壳体的体积标记为未定义，不会当作填充实体处理。面积保留有理值与根式项。
