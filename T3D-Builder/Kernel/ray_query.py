@@ -48,7 +48,7 @@ caller. The adapter follows the existing worker build-state contract.
 from functools import cmp_to_key
 from math import isqrt
 
-from sketch import Q, ModelError, cross, dot, sub, number, parameters, json_exact
+from sketch import Q, ModelError, add, cross, dot, sub, number, parameters, json_exact
 
 
 WORKER_OPERATION = 'query_ray'
@@ -632,6 +632,85 @@ def _encode(value):
     return value
 
 
+def _planar_union(parts, origin, direction):
+    """Exact fixed-hit ray query for prism solids and planar cell unions.
+
+    Boundary faces come from the exact convex-cell decomposition plus interior
+    face removal/subdivision (``polyhedron.boundary``).  Each boundary polygon
+    intersects the rational ray in at most one rational parameter; hits are
+    grouped at shared edges/vertices.  Unlike the analytic box/polyhedron
+    builder this path is intentionally discrete (no coplanar overlap intervals):
+    a ray lying in a boundary face plane fails closed when it reaches that face.
+    """
+    import polyhedron
+    from prism import location
+    cells=[cell for part in parts for cell in polyhedron.from_primitive(part)]
+    boundary=polyhedron.boundary(cells)
+    contacts={}
+    for face_index, polygon in enumerate(boundary):
+        base=polygon[0]
+        normal=(Q(0),Q(0),Q(0))
+        for point, following in zip(polygon, polygon[1:]+polygon[:1]):
+            normal=add(normal, cross(point, following))
+        if normal==(Q(0),Q(0),Q(0)):
+            raise ModelError('INVALID_SOLID','Ray query boundary face is degenerate.')
+        offset=dot(normal,base)
+        numerator=offset-dot(normal,origin)
+        denominator=dot(normal,direction)
+        if denominator==0:
+            if numerator==0:
+                raise ModelError('UNSUPPORTED_EXACT_OPERATION',
+                                 'A ray coplanar with a planar union boundary face is not returned as discrete hits.',
+                                 faceIndex=face_index)
+            continue
+        parameter=numerator/denominator
+        if parameter<0:
+            continue
+        hit=tuple(origin[axis]+parameter*direction[axis] for axis in range(3))
+        drop=max(range(3),key=lambda axis: abs(normal[axis]))
+        axes=[axis for axis in range(3) if axis!=drop]
+        flat=[(point[axes[0]],point[axes[1]]) for point in polygon]
+        if location(flat,(hit[axes[0]],hit[axes[1]]))=='outside':
+            continue
+        contact=contacts.get(parameter)
+        if contact is None:
+            contact={'parameter':parameter,'point':hit,'normals':[],'surfaces':[]}
+            contacts[parameter]=contact
+        if normal not in contact['normals']:
+            contact['normals'].append(normal)
+        contact['surfaces'].append('face'+str(face_index))
+    hits=[]
+    for parameter in sorted(contacts):
+        contact=contacts[parameter]
+        signs=[dot(normal,direction) for normal in contact['normals']]
+        entries=[sign<0 for sign in signs]; exits=[sign>0 for sign in signs]
+        if any(entries) and not any(exits):
+            classification='entry'
+        elif any(exits) and not any(entries):
+            classification='exit'
+        else:
+            classification='tangent'
+        hits.append({'parameter':contact['parameter'],'point':contact['point'],
+                     'normal':contact['normals'][0],'normals':contact['normals'],
+                     'normalSemantics':'outwardUnnormalizedBoundaryFace',
+                     'surfaces':contact['surfaces'],'singularSurfaces':[],
+                     'classification':classification})
+    states=set()
+    for cell in cells:
+        boundary_hit=False; outside=False
+        for face in cell['faces']:
+            n,w=polyhedron.plane(face)
+            value=dot(n,origin)-w
+            if value>0:
+                outside=True; break
+            if value==0:
+                boundary_hit=True
+        states.add('outside' if outside else 'boundary' if boundary_hit else 'inside')
+    origin_state='inside' if 'inside' in states else 'boundary' if 'boundary' in states else 'outside'
+    return {'status':'ok','hits':hits,'overlaps':[],'originState':origin_state,
+            'representation':'planar_cell_union','faceCount':len(boundary)}
+
+
 def intersect(shape, origin, direction, params=None):
     """Return exact nonnegative contacts; see module docstring for result semantics."""
     params = {} if params is None else params
@@ -641,9 +720,13 @@ def intersect(shape, origin, direction, params=None):
     origin, direction = _vector(origin, params), _vector(direction, params)
     if not any(direction):
         raise ModelError('INVALID_DIRECTION', 'Ray direction must be nonzero.')
+    parts = _parts(shape)
+    if parts and all(part.get('type') in ('box', 'polyhedron', 'prism') for part in parts) \
+            and (len(parts) > 1 or any(part.get('type') == 'prism' for part in parts)):
+        return _planar_union(parts, origin, direction)
     leaves = []
     try:
-        for i, primitive in enumerate(_parts(shape)):
+        for i, primitive in enumerate(parts):
             leaves.extend(_leaves(primitive, origin, direction, params, [i]))
             if len(leaves) > 256:
                 raise ModelError('MODEL_LIMIT', 'Ray query exceeds 256 primitive leaves.')
