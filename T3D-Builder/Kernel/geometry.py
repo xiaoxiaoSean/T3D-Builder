@@ -357,11 +357,22 @@ def feature(kind,s,nodes,params):
     if kind=='shell_body':
         from math import isqrt
         source=get('bodyId','shape')['shape']['primitives']
-        if len(source)!=1 or source[0]['type'] not in ('box','polyhedron'):
-            unsupported('Exact planar shelling currently requires a single convex box or polyhedron.')
+        if len(source)!=1 or source[0]['type'] not in ('box','polyhedron','prism'):
+            unsupported('Exact planar shelling currently requires a single convex box, polyhedron or straight-sided prism.')
         thickness=n('thickness')
         if thickness<=0: raise ModelError('INVALID_PARAMETER','thickness must be positive.')
-        outer=ph.from_primitive(source[0])[0]; inner=outer
+        part=source[0]
+        if part['type']=='prism':
+            boundary=ph.boundary(ph.from_primitive(part))
+            try:
+                outer=ph.make(boundary)
+            except ModelError as error:
+                if error.code=='UNSUPPORTED_EXACT_OPERATION':
+                    unsupported('Exact prism shelling currently requires a convex straight-sided prism: '+str(error))
+                raise
+        else:
+            outer=ph.from_primitive(part)[0]
+        inner=outer
         for face in outer['faces']:
             normal,offset=ph.plane(face); squared=dot(normal,normal)
             numerator,denominator=isqrt(squared.numerator),isqrt(squared.denominator)

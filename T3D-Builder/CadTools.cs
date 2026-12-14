@@ -402,7 +402,7 @@ internal sealed class CadTools(McpModel model)
     public Task<CallToolResult> ShellProfile(Guid documentId, long expectedRevision, JsonElement spec, string? name = null, CancellationToken ct = default) => Add("shell_profile", spec, name, documentId, expectedRevision, ct);
 
     [McpServerTool(Name = "shell_body", OpenWorld = false)]
-    [Description("Create a closed hollow solid with constant normal wall thickness. spec={bodyId,thickness:positive}. Supports one convex box/polyhedron with rational face-normal lengths. Intersects inward-offset planes exactly, subtracts the cavity and consumes the source. Excessive wall thickness reports NO_CAVITY. Removing selected faces and general curved shelling remain unfinished.")]
+    [Description("Create a closed hollow solid with constant normal wall thickness. spec={bodyId,thickness:positive}. Supports one convex box, convex polyhedron or convex straight-sided prism (prisms are rebuilt from their exact convex-cell boundary) with rational face-normal lengths. Intersects inward-offset planes exactly, subtracts the cavity and consumes the source. Non-convex prisms, excessive wall thickness (NO_CAVITY), curved solids, removing selected faces and general curved shelling remain unfinished.")]
     public Task<CallToolResult> ShellBody(Guid documentId, long expectedRevision, JsonElement spec, string? name = null, CancellationToken ct = default) => Add("shell_body", spec, name, documentId, expectedRevision, ct);
 
     [McpServerTool(Name = "bridge_surfaces", OpenWorld = false)]
