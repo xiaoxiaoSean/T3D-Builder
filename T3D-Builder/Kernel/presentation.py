@@ -50,6 +50,54 @@ def _curve_prism_samples(p, deviation):
         pending.append((lr,ur,depth+1)); pending.append((ll,ul,depth+1))
     return low,high
 
+def angular_effective_deviation(shape, deviation, angle_deg):
+    """Conservative chord deviation for an angular display tolerance.
+
+    For curved analytic families whose tessellation is deviation-driven, a
+    maximum angular step theta is converted to the sagitta of a circle with the
+    largest characteristic radius present in the shape.  Using the largest
+    radius is conservative for smaller radii of the same family.  Fixed-grid
+    families (generic tensor-product patches, CSG display and some derived
+    solid meshes) keep their source-family-dependent resolution; callers
+    receive the scope so the approximation is never overclaimed.
+    """
+    radius = 0.0
+    families = set()
+
+    def note(name, values):
+        nonlocal radius
+        families.add(name)
+        for value in values:
+            if value is not None:
+                radius = max(radius, abs(float(value)))
+
+    for part in shape.get('primitives', []):
+        kind = part.get('type')
+        if kind == 'capsule':
+            note(kind, [part.get('radius')])
+        elif kind == 'cylinder':
+            note(kind, [part.get('radius'), part.get('innerRadius')])
+        elif kind == 'frustum':
+            note(kind, [part.get('radius'), part.get('endRadius')])
+        elif kind == 'ellipsoid':
+            note(kind, list(part.get('radii', [])))
+        elif kind == 'elliptic_rounded_box':
+            note(kind, list(part.get('radii', [])))
+        elif kind == 'rounded_box':
+            note(kind, [part.get('size')])
+        elif kind in ('torus', 'torus_sector'):
+            major = part.get('majorRadiusSquared')
+            note(kind, [part.get('minorRadius'), math.sqrt(float(major)) if major is not None else None])
+    if not families or radius <= 0:
+        return float(deviation), {'scope': 'no_deviation_driven_curved_family', 'applied': False,
+                                  'families': sorted(families)}
+    sagitta = radius * (1 - math.cos(math.radians(angle_deg) / 2))
+    effective = max(min(float(deviation), sagitta), 0.0001)
+    return effective, {'scope': 'deviation_driven_analytic_families', 'applied': True,
+                       'families': sorted(families), 'conservativeRadiusMm': radius,
+                       'angleStepDeg': float(angle_deg)}
+
+
 def mesh(shape, deviation=.02):
     points, triangles = [], []
     def face(*ps):

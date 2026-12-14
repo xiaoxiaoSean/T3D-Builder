@@ -33,7 +33,7 @@ import catalog
 import drawing
 import mesh_exchange as mx
 from sketch import ModelError, number, parameters, solve, framespec, BASE, Q, json_exact, unsupported, add, sub, mul, dot, cross, world, uv, v
-from presentation import display, stl, obj, mesh as display_mesh
+from presentation import display, stl, obj, mesh as display_mesh, angular_effective_deviation
 import surface as exact_surface
 
 
@@ -735,7 +735,7 @@ class Session:
             return {'rebuildPending':self.pending is not None,
                     'pendingOperationCount':self.pending['operationCount'] if self.pending else 0,
                     'affectedIds':self.pending['affectedIds'] if self.pending else []}
-        if op in ('export','display_mesh'): reject_precision_fields({k:v for k,v in a.items() if k!='deviationMm'})
+        if op in ('export','display_mesh'): reject_precision_fields({k:v for k,v in a.items() if k not in ('deviationMm','angularToleranceDeg')})
         elif op not in ('set_parameters','check_floating_cantilever'): reject_precision_fields(a)
         if op=='display_mesh':
             ident=a['bodyId']; node=self.built['nodes'].get(ident,{})
@@ -743,10 +743,21 @@ class Session:
             if shape is None: raise ModelError('INVALID_REFERENCE','Select native geometry or an imported mesh.')
             deviation=number(a.get('deviationMm','0.02'),{})
             if not Q(1,10000)<=deviation<=100: raise ModelError('INVALID_PARAMETER','Display deviation must be between 0.0001 and 100 mm.')
+            angular=None
+            if a.get('angularToleranceDeg') is not None:
+                angular=number(a['angularToleranceDeg'],{})
+                if not Q(1,10)<=angular<=180:
+                    raise ModelError('INVALID_PARAMETER','angularToleranceDeg must be between 0.1 and 180 degrees.')
+            effective_deviation=float(deviation); angular_control=None
+            if angular is not None:
+                effective_deviation,angular_control=angular_effective_deviation(shape,deviation,float(angular))
             kind=a.get('pageKind','vertices'); limit=a.get('limit',1000)
             if kind not in ('vertices','triangles') or type(limit) is not int or not 1<=limit<=5000:
                 raise ModelError('INVALID_QUERY','pageKind must be vertices or triangles; limit must be 1..5000.')
-            fingerprint=hashlib.sha256(json.dumps(json_exact({'bodyId':ident,'shape':shape,'deviation':deviation}),sort_keys=True,separators=(',',':')).encode('utf8')).hexdigest()
+            fingerprint_payload={'bodyId':ident,'shape':shape,'deviation':deviation}
+            if angular is not None:
+                fingerprint_payload.update({'angularToleranceDeg':angular,'effectiveDeviation':repr(effective_deviation)})
+            fingerprint=hashlib.sha256(json.dumps(json_exact(fingerprint_payload),sort_keys=True,separators=(',',':')).encode('utf8')).hexdigest()
             offset=0
             if a.get('cursor') is not None:
                 try:
@@ -764,7 +775,7 @@ class Session:
                 if 'mesh' in node:
                     source=node['mesh']; rendered={'vertices':[tuple(map(float,point)) for point in source['vertices']],
                                                   'triangles':[index for face in source['faces'] for index in face]}
-                else: rendered=display_mesh(shape,float(deviation))
+                else: rendered=display_mesh(shape,effective_deviation)
                 normals=[[0.0,0.0,0.0] for _ in rendered['vertices']]
                 for i in range(0,len(rendered['triangles']),3):
                     indices=rendered['triangles'][i:i+3]
@@ -784,7 +795,8 @@ class Session:
             return {'bodyId':ident,'sourceKind':'presentation_mesh','approximate':True,'precisionGuarantee':'source_family_dependent','units':'mm',
                     'pageKind':kind,'offset':offset,'vertexCount':len(rendered['vertices']),
                     'triangleCount':len(rendered['triangles'])//3,'nextCursor':cursor,
-                    'indicesAreGlobal':True,**values}
+                    'angularToleranceDeg':angular,'effectiveDeviationMm':effective_deviation,
+                    'angularControl':angular_control,'indicesAreGlobal':True,**values}
         if op=='validate_geometry':
             shape=self.built['nodes'].get(a['bodyId'],{}).get('shape')
             if shape is None: raise ModelError('INVALID_REFERENCE','Select native geometry.')
