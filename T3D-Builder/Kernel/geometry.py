@@ -425,7 +425,20 @@ def feature(kind,s,nodes,params):
     if kind=='reverse_surface': return surface_ops.reverse(get('surfaceId','shape')['shape'])
     if kind=='offset_surface': return surface_ops.offset(get('surfaceId','shape')['shape'],s,params)
     if kind=='trim_surface':
-        return surface_ops.trim(get('surfaceId','shape')['shape'],s,params)
+        source=get('surfaceId','shape')['shape']
+        if 'plane' in s and 'planeId' in s:
+            raise ModelError('INVALID_PARAMETER','Supply plane or planeId, not both.',path='plane')
+        reference=s.get('plane',s.get('planeId'))
+        if reference is not None:
+            from sketch import BASE,framespec
+            if isinstance(reference,str):
+                frame=BASE.get(reference) or nodes.get(reference,{}).get('frame')
+                if frame is None:
+                    raise ModelError('INVALID_REFERENCE','Select an active datum plane or supply an explicit plane frame.',path='plane')
+            else:
+                frame=framespec(reference,params)
+            return surface_ops.trim(source,{**s,'planeFrame':frame},params)
+        return surface_ops.trim(source,s,params)
     if kind in ('thicken','surface_extrude'):
         return surface_ops.thicken(get('surfaceId','shape')['shape'],s,params)
     if kind=='sew_surfaces':

@@ -222,6 +222,7 @@ internal sealed class CadTools(McpModel model)
           "export_drawing_dxf":{"id":"<drawing-id>","path":"view.dxf"},
           "export_drawing_svg":{"id":"<drawing-id>","path":"view.svg"},
           "trim_surface":{"spec":{"surfaceId":"<patch-id>","uRange":["1/4","3/4"],"vRange":[0,1]}},
+          "plane_trim_surface":{"tool":"trim_surface","spec":{"surfaceId":"<affine-planar-patch-id>","plane":{"origin":[4,0,0],"normal":[1,0,0],"xAxis":[0,1,0]},"keep":"positive"}},
           "thicken_surface":{"spec":{"surfaceId":"<trimmed-patch-id>","thickness":2,"mode":"normal"}},
           "directional_thickness":{"spec":{"surfaceId":"<graph-patch-id>","thickness":"1/2","mode":"directional","direction":[0,0,1]}},
           "sew_surfaces":{"spec":{"surfaceIds":["<face-1>","<face-2>","<face-3>","<face-4>","<face-5>","<face-6>"],"asSolid":true}},
@@ -252,7 +253,7 @@ internal sealed class CadTools(McpModel model)
     public Task<CallToolResult> NurbsSurface(Guid documentId, long expectedRevision, JsonElement spec, string? name = null, CancellationToken ct = default) => Add("bezier_surface", spec, name, documentId, expectedRevision, ct);
 
     [McpServerTool(Name = "trim_surface", OpenWorld = false)]
-    [Description("Create an exact trimmed patch. spec={surfaceId,uRange?:[min,max],vRange?:[min,max],uvLoop?:[[u,v],...]}. Rectangular trims work on Bezier/NURBS patches. Polygon UV loops currently require an affine planar Bezier patch. Source remains available.")]
+    [Description("Create an exact trimmed patch. spec={surfaceId,uRange?:[min,max],vRange?:[min,max],uvLoop?:[[u,v],...]} for parameter-domain trims, or {surfaceId,plane?:planeId|{origin,normal,xAxis},keep?:positive|negative} to clip the current patch region by a half-space plane. Rectangular trims work on Bezier/NURBS patches. Polygon UV loops and plane trims require a certified affine planar patch: the plane half-space is converted to an exact linear inequality in UV, clipped against the current rectangle or UV loop, and the resulting exact polygon becomes the new trim (keep defaults to positive, meaning dot(planeNormal,p-planeOrigin) >= 0). A plane that leaves no positive-area region returns EMPTY_TRIM; curved/non-affine patches fail with UNSUPPORTED_EXACT_OPERATION. Supply plane or planeId, not both; source remains available.")]
     public Task<CallToolResult> TrimSurface(Guid documentId, long expectedRevision, JsonElement spec, string? name = null, CancellationToken ct = default) => Add("trim_surface", spec, name, documentId, expectedRevision, ct);
 
     [McpServerTool(Name = "sew_surfaces", OpenWorld = false)]

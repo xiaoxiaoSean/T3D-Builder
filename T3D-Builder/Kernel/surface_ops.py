@@ -35,6 +35,25 @@ def _clip_uv_polygon(poly,axis,value,keep_greater):
     return out
 
 
+def _clip_uv_halfplane(poly, a, b, c, keep_greater):
+    """Clip a 2D UV polygon by a*u + b*v + c >= 0 (or <= 0) exactly."""
+    out=[]
+    for first,second in zip(poly,poly[1:]+poly[:1]):
+        x=a*first[0]+b*first[1]+c; y=a*second[0]+b*second[1]+c
+        if not keep_greater: x,y=-x,-y
+        if x>=0: out.append(first)
+        if x*y<0: out.append(add(first,mul(sub(second,first),x/(x-y))))
+    out=list(dict.fromkeys(out))
+    from prism import on
+    while len(out)>2:
+        simplified=[point for i,point in enumerate(out)
+                    if not on(out[i-1],out[(i+1)%len(out)],point)]
+        if len(simplified)==len(out):
+            break
+        out=simplified
+    return out
+
+
 def trim(source,spec,params):
     p=deepcopy(patch(source)); old_u,old_v=domains(p)
     for key,old in (('uRange',old_u),('vRange',old_v)):
@@ -75,6 +94,27 @@ def trim(source,spec,params):
                 if any(location(p['uvLoop'],add(a,mul(direction,(x+y)/2)))=='outside' for x,y in zip(values,values[1:])):
                     raise ModelError('INVALID_TRIM','A trim edge crosses outside the existing region.')
         p['uvLoop']=pts
+    if spec.get('planeFrame') is not None:
+        keep=spec.get('keep','positive')
+        if keep not in ('positive','negative'):
+            raise ModelError('INVALID_TRIM','keep must be positive or negative.',path='keep')
+        a,u,vdir,normal=affine(p['surface'])
+        s=p['surface']; u0,u1=s['uDomain']; v0,v1=s['vDomain']
+        plane=spec['planeFrame']; frame_origin=v(plane['origin'],3,params); frame_normal=v(plane['normal'],3,params)
+        d0=dot(frame_normal,sub(a,frame_origin))
+        du=dot(frame_normal,u)/(u1-u0); dv=dot(frame_normal,vdir)/(v1-v0)
+        if 'uvLoop' in p:
+            polygon=list(p['uvLoop'])
+        else:
+            polygon=[(p['uRange'][0],p['vRange'][0]),(p['uRange'][1],p['vRange'][0]),
+                     (p['uRange'][1],p['vRange'][1]),(p['uRange'][0],p['vRange'][1])]
+        clipped=_clip_uv_halfplane(polygon,du,dv,d0-du*u0-dv*v0,keep=='positive')
+        if len(clipped)<3:
+            raise ModelError('EMPTY_TRIM','The trimming plane does not leave a positive-area region of the patch.',
+                             suggestion='Move the trimming plane or choose the other keep side.')
+        from prism import profile_polygon
+        p['uvLoop']=profile_polygon([{'start':first,'end':second}
+                                     for first,second in zip(clipped,clipped[1:]+clipped[:1])])
     return {'primitives':[p]}
 
 
