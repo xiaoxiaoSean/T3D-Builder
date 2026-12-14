@@ -524,10 +524,27 @@ def offset(source,spec,params):
 
 
 def boundary_curve(source,spec,params):
-    """Restrict one tensor-product patch to an exact rational isoparametric curve."""
+    """Restrict one tensor-product patch to an exact isoparametric boundary curve.
+
+    Rectangular trims return the requested exact isoparametric spline edge.
+    Polygon UV trims (affine planar patches) return the whole closed boundary as
+    one exact degree-1 clamped NURBS whose integer parameters hit the polygon
+    vertices and whose final control point repeats the first vertex.
+    """
     from spatial_curve import make
     p=patch(source); s=p['surface']; ur,vr=domains(p)
-    if 'uvLoop' in p: unsupported('Polygon-trim boundary curves require piecewise trim extraction.')
+    if 'uvLoop' in p:
+        edge=spec.get('edge','boundary')
+        if edge not in ('boundary','loop',None):
+            unsupported('Polygon-trim boundary extraction returns the whole closed loop; omit edge or use boundary.')
+        affine(s)
+        loop=uv_polygon(p)
+        points=[surface.evaluate_surface(s,u,v) for u,v in loop]
+        count=len(points)
+        control=points+[points[0]]
+        knots=[Q(0),Q(0)]+[Q(index) for index in range(1,count)]+[Q(count),Q(count)]
+        return make({'type':'nurbs','degree':1,'knots':knots,'domain':[Q(0),Q(count)],
+                     'controlPoints':control,'weights':[Q(1)]*(count+1)},params)
     edge=spec.get('edge')
     if edge not in ('uMin','uMax','vMin','vMax'):
         raise ModelError('INVALID_ARGUMENT','edge must be uMin, uMax, vMin or vMax.')

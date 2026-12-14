@@ -518,10 +518,11 @@
 - 平面实体任意视向投影（F/G 增量）：`hidden_line` 新增 `projection(shape,direction,frame)`，复用闭实体自遮挡区间；`geometry.projection` 对 box/polyhedron/prism 及其并集统一走该路径，主视向与原实现等价（箱体 8 边、棱柱 6 边），斜视箱体 12 边（9 可见/3 隐藏）、斜视三棱柱 9 边（6/3）、两箱体顶视 16 边（8/8）；投影成点的边省略，纯点状投影显式报错；轴向圆柱/椭球保持原分支。实测通过；新增 `tests/test_projection_planar.py`，`query_plane`/`create_drawing_view` 描述、README、台账同步。
 - 仿射平面曲面按平面裁剪（C 增量）：`trim_surface` 新增 `plane`/`planeId` + `keep`，`geometry.feature` 将 datum/显式标架解析为 `planeFrame`，`surface_ops.trim` 用 `affine` 认证平面参数化，把半空间转为 UV 线性不等式 `du*u+dv*v+d0-du*u0-dv*v0` 并用 `_clip_uv_halfplane` 精确裁剪当前矩形或 uvLoop，结果经 `profile_polygon` 成为新 uvLoop。支持 `positive`/`negative`、整片保留、`EMPTY_TRIM`、非仿射/弯曲曲面显式拒绝、同时给 plane/planeId 报错。实测 x>=4、x<=4、3x+4y>=20 五边形与 <= 三角形、远平面整片保留与空侧、datum 标架解析；新增 `tests/test_plane_trim_surface.py`，MCP 描述/示例、README、台账同步。
 - 凸直棱柱等厚抽壳（A 增量）：`shell_body` 在单箱体/凸多面体之外支持单个凸直棱柱：`ph.from_primitive` + `ph.boundary` 重建精确凸多面体（非凸由 `ph.make` 拒绝并转为明确不支持），沿用内偏平面求交、精确差集与 `NO_CAVITY` 判定。实测 6-8-10 直角三棱柱（高 6、壁厚 1）体积精确 120、包围盒精确；箱体 10³ 壁厚 1 仍 488；厚 2 报 `NO_CAVITY`；凹棱柱与胶囊体显式拒绝；新增 `tests/test_shell_prism.py`，MCP 描述、README、台账同步。
+- 多边形修剪边界曲线提取（C 增量）：`extract_surface_boundary` 对带 `uvLoop` 的仿射平面曲面，省略 `edge` 或传 `boundary` 时返回整条闭合边界为单个精确 clamped 一次 NURBS（`controlPoints` 为各顶点加重复首点，`knots=[0,0,1,..,N-1,N,N]`，`domain=[0,N]`）；整数参数精确命中顶点、分段严格线性、闭合；其他 `edge` 选择器显式拒绝。矩形修剪原路径不变。实测 10×6 平面片 x≥4 裁剪边界 4 段闭环、整数参数与顶点一致、t=1/2 为中点；新增 `tests/test_boundary_curve_polygon.py`，MCP 描述/示例、README、台账同步。
 
 ### 11.3 本轮静态检查
 
-- Python：99 个文件 AST 解析与符号表未定义全局检查（0 问题）；54 个内核模块的 `from ... import` 与模块属性存在性交叉检查（0 问题，含函数内惰性 import 目标）。
+- Python：100 个文件 AST 解析与符号表未定义全局检查（0 问题）；54 个内核模块的 `from ... import` 与模块属性存在性交叉检查（0 问题，含函数内惰性 import 目标）。
 - 协议：101 个 MCP 工具名唯一；`Run`/`Add` 操作名与 worker 分派、feature 分支一致；C# `ReadOperations`(33) 与 worker 快照白名单(32) 逐项一致（`document_state` 宿主特判）；合并操作集差异仅为 `batch` 入口；全部 JSON 示例可解析；6 个 XML/XAML/项目文件可解析。
 - C#：6 个产品源文件经 Roslyn 语法树解析，0 语法错误、0 警告。
 - 空白与 `git diff --check`：除交接已说明的 `App.xaml` 第 7 行既有行尾空格外无新增问题。

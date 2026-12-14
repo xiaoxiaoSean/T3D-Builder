@@ -222,6 +222,7 @@ internal sealed class CadTools(McpModel model)
           "export_drawing_dxf":{"id":"<drawing-id>","path":"view.dxf"},
           "export_drawing_svg":{"id":"<drawing-id>","path":"view.svg"},
           "trim_surface":{"spec":{"surfaceId":"<patch-id>","uRange":["1/4","3/4"],"vRange":[0,1]}},
+          "polygon_boundary_curve":{"tool":"extract_surface_boundary","spec":{"surfaceId":"<polygon-trimmed-affine-patch>","edge":"boundary"}},
           "plane_trim_surface":{"tool":"trim_surface","spec":{"surfaceId":"<affine-planar-patch-id>","plane":{"origin":[4,0,0],"normal":[1,0,0],"xAxis":[0,1,0]},"keep":"positive"}},
           "thicken_surface":{"spec":{"surfaceId":"<trimmed-patch-id>","thickness":2,"mode":"normal"}},
           "directional_thickness":{"spec":{"surfaceId":"<graph-patch-id>","thickness":"1/2","mode":"directional","direction":[0,0,1]}},
@@ -422,7 +423,7 @@ internal sealed class CadTools(McpModel model)
     public Task<CallToolResult> OffsetSurface(Guid documentId, long expectedRevision, JsonElement spec, string? name = null, CancellationToken ct = default) => Add("offset_surface", spec, name, documentId, expectedRevision, ct);
 
     [McpServerTool(Name = "extract_surface_boundary", OpenWorld = false)]
-    [Description("Derive an exact 3D rational boundary curve from a tensor-product patch. spec={surfaceId,edge:uMin|uMax|vMin|vMax}. Supports rectangular parameter trims. Homogeneous spline restriction preserves weights/knots and references the source. Polygon-trim piecewise extraction is unfinished. Read curveIds then evaluate_spatial_curve.")]
+    [Description("Derive an exact 3D rational boundary curve from a tensor-product patch. spec={surfaceId,edge:uMin|uMax|vMin|vMax} for rectangular trims preserves weights/knots and references the source. For affine planar patches carrying a polygon UV trim, omit edge or pass edge:'boundary' to receive the whole closed boundary as one exact clamped degree-1 NURBS: integer parameters 0..N evaluate to the polygon vertices, the final control point repeats the first vertex, and each segment is exactly linear. Other edge selectors on polygon trims return UNSUPPORTED_EXACT_OPERATION. Read curveIds then evaluate_spatial_curve.")]
     public Task<CallToolResult> SurfaceBoundary(Guid documentId, long expectedRevision, JsonElement spec, string? name = null, CancellationToken ct = default) => Add("surface_boundary_curve", spec, name, documentId, expectedRevision, ct);
 
     [McpServerTool(Name = "inspect_geometry", ReadOnly = true, OpenWorld = false)]
