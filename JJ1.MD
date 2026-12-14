@@ -523,10 +523,11 @@
 - 胶囊垂直轴截面（F 增量）：`geometry.section_body` 的 capsule 分支支持垂直轴平面：按平面到胶囊中心轴向距离判定空/切点/圆柱段/半球端；圆柱段返回半径 r 圆盘，半球端返回精确根式半径 `sqrt(r²-excess²)` 与 `piFactor` 面积，并输出 `filledRegions` 圆盘；斜切与非法法向显式拒绝。实测 z=7 圆盘 r=2 面积 4π、z=9 半径 √3、z=0.5 半径 √(7/4)、z=10 切点、z=10.5 空；新增 `tests/test_capsule_section.py`，MCP 描述、README、台账同步。
 - 平面截面闭合轮廓/填充区域与整数精确性修复（F/H 增量）：`_planar_union_section` 新增 `_planar_section_loops`，在端点度数均 2 且无共面面时把精确线段链成 CCW UV 环，按精确 `prism.location` 嵌套得到外环/孔、深度与父环，返回 `loops` 与 `polygon`/`polygonWithHoles` 的 `filledRegions`（面积精确）。实测两分离箱体双外环 4+4、6×6 方框截面外环 36/孔 4/区域 32、斜切三棱柱矩形 40/3、侧切矩形 9、共面时 loops 为空。另修复 `polyhedron.volume`、`clip`、`_clip_polygon` 中 int/int 除法产生浮点的问题（改 `/Q(6)`、`x/Q(x-y)`、`/Q(120)`），整数坐标边界/裁剪/体积现全程精确；新增 `tests/test_section_loops.py` 与 `tests/test_polyhedron_exact.py`，MCP 描述、README、台账同步。
 - 装配实例显示网格（F/E 增量）：`get_display_mesh` 的 `bodyId` 接受 occurrence：取源零件/导入网格的演示网格，按 `worldPlacement` 精确刚体变换顶点，响应增加 `sourceBodyId` 与 `coordinateSystem: assembly`（零件/网格为 `part`），组实例显式 `INVALID_REFERENCE`；实例放置纳入游标指纹。实测平移实例 (10,20,30) 顶点范围 [10,12]×[20,22]×[30,32]、90° 旋转实例顶点正确旋转、组实例报错；新增 `tests/test_display_occurrence.py`，MCP 描述、README、台账同步。
+- 平移/旋转后箱体的精确倒圆（B 增量）：`transform_geometry` 会把平面箱体展开为精确多面体，此前 `fillet` 仅识别 `affine_solid`/`box` 导致平移或旋转后的箱体无法倒圆。新增 `_rigid_box_frame`：验证 8 顶点/6 四边面/12 边，按 3 组各 4 条平行边提取有理长度与单位轴，验证正交、右手化、原点最小化与顶点局部坐标恰为 `{0,l}³`；在 `modify_box_edge` 中增加多面体分支，把世界选边映射到局部盒边后执行既有精确倒圆/倒角，再按重建的精确刚体标架回套。实测平移/绕 Z 旋转 90° 的 2×3×4 箱体倒圆体积精确 `23+π/4`、包围盒保持放置；水平边族同样支持；混合边族 `UNSUPPORTED_EDGE`、半径≥半宽 `INVALID_PARAMETER`、非矩形多面体 `UNSUPPORTED_EXACT_OPERATION`；同步修正 `tests/test_affine_fillet.py` 使其显式构造 affine_solid 并采用合法半径，新增 `tests/test_fillet_placed_box.py`，MCP 描述、README、台账同步。
 
 ### 11.3 本轮静态检查
 
-- Python：105 个文件 AST 解析与符号表未定义全局检查（0 问题）；54 个内核模块的 `from ... import` 与模块属性存在性交叉检查（0 问题，含函数内惰性 import 目标）。
+- Python：106 个文件 AST 解析与符号表未定义全局检查（0 问题）；54 个内核模块的 `from ... import` 与模块属性存在性交叉检查（0 问题，含函数内惰性 import 目标）。
 - 协议：101 个 MCP 工具名唯一；`Run`/`Add` 操作名与 worker 分派、feature 分支一致；C# `ReadOperations`(33) 与 worker 快照白名单(32) 逐项一致（`document_state` 宿主特判）；合并操作集差异仅为 `batch` 入口；全部 JSON 示例可解析；6 个 XML/XAML/项目文件可解析。
 - C#：6 个产品源文件经 Roslyn 语法树解析，0 语法错误、0 警告。
 - 空白与 `git diff --check`：除交接已说明的 `App.xaml` 第 7 行既有行尾空格外无新增问题。

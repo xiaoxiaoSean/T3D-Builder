@@ -104,6 +104,74 @@ def transform_primitive(p, point, vector, reverse=False):
 
 
 
+def _rigid_box_frame(poly):
+    """Recognise one rectangular box polyhedron and return its local frame.
+
+    A box that has been translated or rotated through transform_geometry is
+    represented as an exact polyhedron.  This recovers an exact right-handed
+    orthonormal box frame (all edge directions rational unit vectors with
+    rational lengths), local box [0,l1]x[0,l2]x[0,l3] and origin so that local
+    box-edge fillets can be mapped back through the same rigid placement.
+    Non-rectangular convex polyhedra return None and fail closed.
+    """
+    faces=poly.get('faces',[])
+    vertices=sorted({point for face in faces for point in face})
+    if len(vertices)!=8 or len(faces)!=6:
+        return None
+    edges=set()
+    for face in faces:
+        if len(face)!=4:
+            return None
+        for a,b in zip(face,face[1:]+face[:1]):
+            if a==b:
+                return None
+            edges.add(tuple(sorted((a,b))))
+    if len(edges)!=12:
+        return None
+    groups={}
+    for a,b in edges:
+        vector=sub(b,a)
+        pivot=next((value for value in vector if value),None)
+        if pivot is None:
+            return None
+        key=tuple(value/Q(pivot) for value in vector)
+        groups.setdefault(key,[]).append(vector)
+    if len(groups)!=3:
+        return None
+    axes=[]; lengths=[]
+    for key,vectors in groups.items():
+        if len(vectors)!=4:
+            return None
+        vector=vectors[0]; squared=dot(vector,vector)
+        numerator,denominator=math.isqrt(squared.numerator),math.isqrt(squared.denominator)
+        if numerator*numerator!=squared.numerator or denominator*denominator!=squared.denominator:
+            return None
+        length=Q(numerator,denominator)
+        if length<=0:
+            return None
+        axis=tuple(component/length for component in vector)
+        if any(dot(axis,other)!=0 for other in axes):
+            return None
+        if any(dot(other,other)!=squared or any(cross(other,axis)) for other in vectors):
+            return None
+        axes.append(axis); lengths.append(length)
+    if len(axes)!=3:
+        return None
+    determinant=dot(axes[0],cross(axes[1],axes[2]))
+    if determinant==0:
+        return None
+    if determinant<0:
+        axes[1],axes[2]=axes[2],axes[1]; lengths[1],lengths[2]=lengths[2],lengths[1]
+    origin=min(vertices,key=lambda point: sum(dot(point,axis) for axis in axes))
+    local_vertices={tuple(dot(sub(point,origin),axis) for axis in axes) for point in vertices}
+    expected={(i*lengths[0],j*lengths[1],k*lengths[2]) for i in (0,1) for j in (0,1) for k in (0,1)}
+    if local_vertices!=expected:
+        return None
+    local_box={'type':'box','min':(Q(0),Q(0),Q(0)),'max':tuple(lengths)}
+    matrix=tuple(tuple(axes[column][row] for column in range(3)) for row in range(3))
+    return local_box,matrix,origin,axes
+
+
 def modify_box_edge(shape,s,params,kind):
     parts=shape.get('primitives',[])
     if len(parts)==1 and parts[0].get('type')=='affine_solid':
@@ -145,6 +213,41 @@ def modify_box_edge(shape,s,params,kind):
         local_keys=[hashlib.sha256(repr(json_exact(line(a,b))).encode()).hexdigest()[:24] for a,b in local_pairs]
         rounded=modify_box_edge(primitive(base),{**s,'edgeKeys':local_keys,'edgeIds':local_keys},params,kind)
         return affine.make(rounded,{'matrix':matrix,'translation':translation},params)
+    if len(parts)==1 and parts[0].get('type')=='polyhedron':
+        frame_data=_rigid_box_frame(parts[0])
+        if frame_data is not None:
+            base_local,matrix,origin,axes=frame_data
+            import native_topology
+            native=native_topology.describe(shape,s['bodyId'])
+            available={ident:edge for edge in native['edges'] for ident in (edge['key'],edge['id'])}
+            selection=s.get('edgeIds',s.get('edgeKeys',[]))
+            if not isinstance(selection,list) or not selection or any(not isinstance(key,str) for key in selection):
+                raise ModelError('INVALID_REFERENCE','Select native line edges with edgeIds or edgeKeys.')
+            local_lookup={}
+            for a,b in box_edges(base_local):
+                for first,second in ((a,b),(b,a)):
+                    local_lookup[hashlib.sha256(repr(json_exact(line(first,second))).encode()).hexdigest()[:24]]=(a,b)
+            def local_point(point):
+                return tuple(dot(sub(point,origin),axis) for axis in axes)
+            local_pairs=[]
+            for key in selection:
+                edge=available.get(key)
+                if edge is None:
+                    raise ModelError('EDGE_REFERENCE_LOST','Selected edge is absent.',edge=key)
+                curve=edge['geometry']
+                if curve['type']!='line':
+                    raise ModelError('EDGE_REFERENCE_LOST','Selected edge is not a straight box edge.',edge=key)
+                mapped=line(local_point(curve['start']),local_point(curve['end']))
+                lookup=hashlib.sha256(repr(json_exact(mapped)).encode()).hexdigest()[:24]
+                pair=local_lookup.get(lookup)
+                if pair is None:
+                    raise ModelError('EDGE_REFERENCE_LOST','Selected edge is absent from the underlying rectangular box.',edge=key)
+                if pair in local_pairs:
+                    raise ModelError('INVALID_REFERENCE','Duplicate edge selection.')
+                local_pairs.append(pair)
+            local_keys=[hashlib.sha256(repr(json_exact(line(a,b))).encode()).hexdigest()[:24] for a,b in local_pairs]
+            rounded=modify_box_edge(primitive(base_local),{**s,'edgeKeys':local_keys,'edgeIds':local_keys},params,kind)
+            return affine.make(rounded,{'matrix':matrix,'translation':origin},params)
     if len(shape.get('primitives',[]))!=1 or shape['primitives'][0]['type']!='box':
         unsupported('Exact fillet/chamfer currently supports selected vertical edges of one axis-aligned box.')
     base=shape['primitives'][0]
