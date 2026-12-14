@@ -525,10 +525,11 @@
 - 装配实例显示网格（F/E 增量）：`get_display_mesh` 的 `bodyId` 接受 occurrence：取源零件/导入网格的演示网格，按 `worldPlacement` 精确刚体变换顶点，响应增加 `sourceBodyId` 与 `coordinateSystem: assembly`（零件/网格为 `part`），组实例显式 `INVALID_REFERENCE`；实例放置纳入游标指纹。实测平移实例 (10,20,30) 顶点范围 [10,12]×[20,22]×[30,32]、90° 旋转实例顶点正确旋转、组实例报错；新增 `tests/test_display_occurrence.py`，MCP 描述、README、台账同步。
 - 平移/旋转后箱体的精确倒圆（B 增量）：`transform_geometry` 会把平面箱体展开为精确多面体，此前 `fillet` 仅识别 `affine_solid`/`box` 导致平移或旋转后的箱体无法倒圆。新增 `_rigid_box_frame`：验证 8 顶点/6 四边面/12 边，按 3 组各 4 条平行边提取有理长度与单位轴，验证正交、右手化、原点最小化与顶点局部坐标恰为 `{0,l}³`；在 `modify_box_edge` 中增加多面体分支，把世界选边映射到局部盒边后执行既有精确倒圆/倒角，再按重建的精确刚体标架回套。实测平移/绕 Z 旋转 90° 的 2×3×4 箱体倒圆体积精确 `23+π/4`、包围盒保持放置；水平边族同样支持；混合边族 `UNSUPPORTED_EDGE`、半径≥半宽 `INVALID_PARAMETER`、非矩形多面体 `UNSUPPORTED_EXACT_OPERATION`；同步修正 `tests/test_affine_fillet.py` 使其显式构造 affine_solid 并采用合法半径，新增 `tests/test_fillet_placed_box.py`，MCP 描述、README、台账同步。
 - 图形实体垂直射线（G 增量）：`ray_query` 新增 `_graph_solid_ray`；对认证图形实体（仿射 XY 参数化 + Z 位移），仅接受世界 Z 向射线，精确求上下图面命中参数、交点与 entry/exit 分类；法向由 `surface._partial` 精确偏导推出 `(fx,fy,-1)`/`(-fx,-fy,1)` 外法向梯度；返回 originState；水平射线显式 `UNSUPPORTED_EXACT_OPERATION`。实测曲面图形实体在 x=5,y=6 处 z=3/4、上表面 z=11/4：射线命中 t=3(entry)/t=5(exit)、法向 `(0,-1/4,1)`/`(0,1/4,-1)`，内部起点仅 exit，域外漏射为空；新增 `tests/test_ray_graph.py`，MCP 描述、README、台账同步。
+- 任意多体 STEP/IGES 导出（K 增量）：`step_exchange.text_many` / `iges_exchange.text_many` 对 1..64 个独立支持的体逐个 `_classify` 与 `native_topology.describe`，每个体写为独立 `MANIFOLD_SOLID_BREP`/186 实体，不进行布尔合并；STEP 每个体前清空 `_vertices` 避免接触体共享顶点实体；平面/轴向混合与多个轴向体均可导出；worker 导出改为按体列表调用 `text_many`（单实体仍走 `text`），响应增加 `representation: single_solid|multi_body_solids`。实测两圆柱 STEP 含 2 个实体、IGES 重建报「2 analytic solid components」；混合 box+cylinder 导出成功；不支持的椭球在列表内显式拒绝；worker 多圆柱导出 STEP/IGES 成功且浮空检查 passed；多实体/混合再导入仍显式不支持（导入器限制未改）。新增 `tests/test_multi_axial_exchange.py`，MCP 描述、README、台账同步。
 
 ### 11.3 本轮静态检查
 
-- Python：107 个文件 AST 解析与符号表未定义全局检查（0 问题）；54 个内核模块的 `from ... import` 与模块属性存在性交叉检查（0 问题，含函数内惰性 import 目标）。
+- Python：108 个文件 AST 解析与符号表未定义全局检查（0 问题）；54 个内核模块的 `from ... import` 与模块属性存在性交叉检查（0 问题，含函数内惰性 import 目标）。
 - 协议：101 个 MCP 工具名唯一；`Run`/`Add` 操作名与 worker 分派、feature 分支一致；C# `ReadOperations`(33) 与 worker 快照白名单(32) 逐项一致（`document_state` 宿主特判）；合并操作集差异仅为 `batch` 入口；全部 JSON 示例可解析；6 个 XML/XAML/项目文件可解析。
 - C#：6 个产品源文件经 Roslyn 语法树解析，0 语法错误、0 警告。
 - 空白与 `git diff --check`：除交接已说明的 `App.xaml` 第 7 行既有行尾空格外无新增问题。

@@ -1042,28 +1042,30 @@ class Session:
                 self.write_material(mtl,materials)
                 self.write(a['path'],lambda p:self.write_bytes(p,b'mtllib '+mat_name.encode('ascii')+b'\n'+text))
                 return {'exported':True,'approximate':True,'materialFile':mat_name,'floatingCantileverCheck':floating_report,**({'occurrenceIds':list(occurrences),'coordinates':coordinates} if ids is not None else {})}
-            def combined_native(label):
-                primitives=[]; exported_ids=[]
+            def native_shapes(label):
+                shapes=[]; exported_ids=[]
                 for _,pid,frame in picks:
                     shape=defs[pid]
                     if 'primitives' not in shape:
                         raise ModelError('NO_SOLID',f'{label} export requires native solid bodies, not imported meshes.')
                     if frame is not None:
                         shape=g.rigid_shape(shape,frame)
-                    primitives.extend(shape['primitives']); exported_ids.append(pid)
-                return {'primitives':primitives}, exported_ids
+                    shapes.append(shape); exported_ids.append(pid)
+                return shapes, exported_ids
             if fmt=='step':
                 if coordinates not in ('part','assembly'):
                     raise ModelError('INVALID_PARAMETER','coordinates must be part or assembly.',path='coordinates')
                 if coordinates=='assembly' and (ids is None or any(frame is None for _,_,frame in picks)):
                     unsupported('STEP assembly coordinates require occurrence selection through occurrenceIds.')
-                shape,exported_ids=combined_native('STEP')
-                name=exported_ids[0] if len(exported_ids)==1 else 'multi-body'
+                shapes,exported_ids=native_shapes('STEP')
                 import step_exchange
-                data=step_exchange.text(shape,name=name).encode('ascii')
+                name=exported_ids[0] if len(exported_ids)==1 else 'multi-body'
+                data=(step_exchange.text(shapes[0],name=name) if len(shapes)==1
+                      else step_exchange.text_many(shapes,name=name)).encode('ascii')
                 self.write(a['path'],lambda p:self.write_bytes(p,data))
                 result={'exported':True,'format':'step','approximate':False,'units':'mm','coordinates':coordinates,
                         'bodyIds':exported_ids,'floatingCantileverCheck':floating_report,
+                        'representation':'single_solid' if len(exported_ids)==1 else 'multi_body_solids',
                         **({'occurrenceIds':list(occurrences)} if ids is not None else {})}
                 if len(exported_ids)==1: result['bodyId']=exported_ids[0]
                 return result
@@ -1072,13 +1074,15 @@ class Session:
                     raise ModelError('INVALID_PARAMETER','coordinates must be part or assembly.',path='coordinates')
                 if coordinates=='assembly' and (ids is None or any(frame is None for _,_,frame in picks)):
                     unsupported('IGES assembly coordinates require occurrence selection through occurrenceIds.')
-                shape,exported_ids=combined_native('IGES')
-                name=exported_ids[0] if len(exported_ids)==1 else 'multi-body'
+                shapes,exported_ids=native_shapes('IGES')
                 import iges_exchange
-                data=iges_exchange.text(shape,name=name).encode('ascii')
+                name=exported_ids[0] if len(exported_ids)==1 else 'multi-body'
+                data=(iges_exchange.text(shapes[0],name=name) if len(shapes)==1
+                      else iges_exchange.text_many(shapes,name=name)).encode('ascii')
                 self.write(a['path'],lambda p:self.write_bytes(p,data))
                 result={'exported':True,'format':'iges','approximate':False,'units':'mm','coordinates':coordinates,
                         'bodyIds':exported_ids,'floatingCantileverCheck':floating_report,
+                        'representation':'single_solid' if len(exported_ids)==1 else 'multi_body_solids',
                         **({'occurrenceIds':list(occurrences)} if ids is not None else {})}
                 if len(exported_ids)==1: result['bodyId']=exported_ids[0]
                 return result

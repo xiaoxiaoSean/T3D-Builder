@@ -330,6 +330,41 @@ def supported(shape):
     return True
 
 
+def text_many(shapes, name='multi-body'):
+    """Return exact STEP text for 1..64 independently supported native solids.
+
+    Each body is exported as its own MANIFOLD_SOLID_BREP (a planar cell-union
+    body may contribute several solids); bodies are written side by side in one
+    ADVANCED_BREP_SHAPE_REPRESENTATION and are never Boolean-merged. Per-body
+    vertex tables are isolated so touching bodies do not share VERTEX_POINT
+    entities. Mixed planar and axial bodies and multiple axial bodies are all
+    accepted as long as each body individually passes ``_classify``.
+    """
+    if not isinstance(shapes, (list, tuple)) or not 1 <= len(shapes) <= 64:
+        raise ModelError('INVALID_ARGUMENT',
+                         'STEP multi-body export needs 1..64 supported body shapes.')
+    for shape in shapes:
+        _classify(shape)
+    export_name = _step_name(name)
+    writer = _Writer('multi_body', export_name)
+    writer.header(export_name)
+    solids = []
+    for index, shape in enumerate(shapes):
+        topology = native_topology.describe(shape, f'body{index}')
+        if not isinstance(topology, dict):
+            raise ModelError('INVALID_TOPOLOGY',
+                             'Native topology description is not an object.')
+        writer._vertices = {}
+        components = _Body(writer, topology).build()
+        for faces in components:
+            solids.append(writer.manifold_solid(export_name, writer.closed_shell(faces)))
+    if not solids:
+        raise ModelError('INVALID_TOPOLOGY',
+                         'Native topology produced no exported shell.')
+    writer.representation(solids)
+    return writer.render()
+
+
 def describe_support():
     """Static description of the STEP export scope (no geometry is evaluated)."""
     return {

@@ -1361,6 +1361,31 @@ def text(shape, name='part'):
     return writer.render(export_name)
 
 
+def text_many(shapes, name='multi-body'):
+    """Return exact IGES 5.3 text for 1..64 independently supported native solids.
+
+    Every body is classified independently (single planar/axial solid or planar
+    cell union) and written as its own 186 manifold solid B-rep objects in one
+    file; bodies are never Boolean-merged. Mixed planar/axial and multiple
+    axial bodies are supported. There is no IGES assembly wrapper.
+    """
+    if not isinstance(shapes, (list, tuple)) or not 1 <= len(shapes) <= 64:
+        raise ModelError('INVALID_ARGUMENT',
+                         'IGES multi-body export needs 1..64 supported body shapes.')
+    for shape in shapes:
+        _classify(shape)
+    export_name = _iges_name(name)
+    import native_topology
+    writer = _Writer('multi_body')
+    for index, shape in enumerate(shapes):
+        topology = native_topology.describe(shape, f'body{index}')
+        if not isinstance(topology, dict):
+            raise ModelError('INVALID_TOPOLOGY',
+                             'Native topology description is not an object.')
+        _Body(writer, topology).build()
+    return writer.render(export_name)
+
+
 def describe_support():
     """Static description of the IGES export scope (no geometry is evaluated)."""
     return {
