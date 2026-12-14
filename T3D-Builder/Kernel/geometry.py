@@ -1105,6 +1105,9 @@ def section_body(shape,f):
 def projection(shape,f):
     if any(part['type']=='polygon_revolve' for part in shape['primitives']):
         unsupported('Polygonal-revolve orthographic outlines are not yet emitted.')
+    if shape['primitives'] and all(part.get('type') in ('box','polyhedron','prism') for part in shape['primitives']):
+        import hidden_line
+        return hidden_line.projection(shape,f['normal'],f)
     if len(shape['primitives'])!=1: unsupported('Projection of compound box solids is not yet supported.')
     p=shape['primitives'][0]; ax=axis_index(f['normal'])
     if p['type']=='capsule': unsupported('Capsule projection requires a mixed analytic outline.')
@@ -1119,5 +1122,5 @@ def projection(shape,f):
     if p['type']=='cylinder' and not any(cross(f['normal'],p['axis'])):
         hi='end' if dot(f['normal'],p['axis'])>0 else 'start'
         return [{'type':'circle','center':uv(f,c),'radius':r,'visibility':'visible' if c==p[hi] else 'hidden'} for c in (p['start'],p['end']) for r in (p['radius'],p['innerRadius']) if r]
-    unsupported('Exact projection currently supports principal views of boxes and axial views of cylinders.')
+    unsupported('Exact projection currently supports planar cell solids in arbitrary views and axial views of ellipsoids and cylinders.')
 

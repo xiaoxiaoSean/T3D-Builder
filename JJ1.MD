@@ -515,10 +515,11 @@
 - 多平面实体 STEP/IGES 交换与导入修复（K 增量）：worker 的 `export` 对 STEP/IGES 取消单实体限制，把选中的多个平面原生实体（可含各自平面单元）合并写入同一文件，STEP 每个不连通分量一个 `MANIFOLD_SOLID_BREP`，IGES 每个分量一个 186；part 或 assembly 坐标（assembly 对每个 occurrence 做精确刚体变换）；单个轴向实体仍支持，混合/多轴向由写入器显式拒绝；响应给出 `bodyIds`（单实体保留 `bodyId`）。桌面菜单新增“导出 STEP…/导出 IGES…”。同时修复 `iges_import` 两处潜在缺陷：分类记录缺 `index` 导致 `_face_label` 报错，以及圆边环顺序构造访问不存在的 `start/end`（改用 seam）；并把导入的圆锥规范化为 `frustum`（顶点半径 0），使导入实体可继续测量/布尔/再导出。实测两个分离箱体 STEP/IGES 双向导入、圆锥体积 32π 往返、圆柱/空心/圆台/棱柱往返一致；新增 `tests/test_multi_body_exchange.py`。
 - 平面并集与直棱柱射线求交（G 增量）：`ray_query` 新增 `_planar_union`。对直棱柱与多个平面凸单元（box/polyhedron/prism）组成的并集，用 `polyhedron.boundary` 得到精确并集边界面，逐面求有理交点并用 2D 包含测试过滤；共享边/顶点处的同一参数命中合并，按法向与方向点积分类 entry/exit/tangent，并逐凸单元判定 `originState`。单箱体/单凸多面体继续走原有解析路径；射线落在边界面平面内时明确 `UNSUPPORTED_EXACT_OPERATION`。实测三棱柱命中、两箱体并集横穿/内部起点、间隙漏射与共面拒绝；新增 `tests/test_ray_planar.py`。
 - 平面并集与斜棱柱截面（F 增量）：`geometry.section_body` 新增 `_planar_union_section`。对多个平面凸单元并集与斜切直棱柱，用 `polyhedron.boundary` 精确并集边界面；凸面与平面求交至多一条线段，共面面贡献边界边（计数过滤内部共面边），孤立切触单独收集并排除在线段上的点。单箱体/单凸多面体/平行棱柱保持原路径；混合曲面多实体仍显式未支持。实测两箱体 z=1（8 段）、x=1（4 段）、z=0（8 共面边）、三棱柱 y=1 矩形截面（x=1/3、11/3）、z=2 三角形截面；新增 `tests/test_section_planar.py`。
+- 平面实体任意视向投影（F/G 增量）：`hidden_line` 新增 `projection(shape,direction,frame)`，复用闭实体自遮挡区间；`geometry.projection` 对 box/polyhedron/prism 及其并集统一走该路径，主视向与原实现等价（箱体 8 边、棱柱 6 边），斜视箱体 12 边（9 可见/3 隐藏）、斜视三棱柱 9 边（6/3）、两箱体顶视 16 边（8/8）；投影成点的边省略，纯点状投影显式报错；轴向圆柱/椭球保持原分支。实测通过；新增 `tests/test_projection_planar.py`，`query_plane`/`create_drawing_view` 描述、README、台账同步。
 
 ### 11.3 本轮静态检查
 
-- Python：96 个文件 AST 解析与符号表未定义全局检查（0 问题）；54 个内核模块的 `from ... import` 与模块属性存在性交叉检查（0 问题，含函数内惰性 import 目标）。
+- Python：97 个文件 AST 解析与符号表未定义全局检查（0 问题）；54 个内核模块的 `from ... import` 与模块属性存在性交叉检查（0 问题，含函数内惰性 import 目标）。
 - 协议：101 个 MCP 工具名唯一；`Run`/`Add` 操作名与 worker 分派、feature 分支一致；C# `ReadOperations`(33) 与 worker 快照白名单(32) 逐项一致（`document_state` 宿主特判）；合并操作集差异仅为 `batch` 入口；全部 JSON 示例可解析；6 个 XML/XAML/项目文件可解析。
 - C#：6 个产品源文件经 Roslyn 语法树解析，0 语法错误、0 警告。
 - 空白与 `git diff --check`：除交接已说明的 `App.xaml` 第 7 行既有行尾空格外无新增问题。

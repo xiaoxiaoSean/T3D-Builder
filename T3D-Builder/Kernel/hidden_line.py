@@ -28,6 +28,53 @@ def _occlusion(start, delta, direction, cell):
     return (lo,hi) if upper and lo<hi else None
 
 
+def projection(shape, direction, frame):
+    """Exact orthographic visible/hidden edge segments projected into ``frame``.
+
+    Planar cell solids (box/polyhedron/prism and their unions) are handled by
+    the same exact self-occlusion test as ``query``: positive view depth through
+    the closed cells hides the segment interior, while silhouette/tangent
+    contacts and zero-depth endpoints stay visible.  Edges are split only where
+    visibility changes; edges projecting to a single point are omitted.
+    """
+    import sketch
+    if not any(direction):
+        raise ModelError('INVALID_VECTOR', 'View direction must be nonzero.')
+    cells = [cell for part in shape['primitives'] for cell in polyhedron.from_primitive(part)]
+    topology = native_topology.describe(shape, 'body')
+    edges = topology['edges']
+    if any(edge['geometry']['type'] != 'line' for edge in edges):
+        unsupported('Projection currently requires planar line edges.')
+    result = []
+    for edge in edges:
+        curve = edge['geometry']
+        start, end = curve['start'], curve['end']
+        delta = sub(end, start)
+        intervals = sorted(interval for cell in cells if (interval := _occlusion(start, delta, direction, cell)) is not None)
+        hidden = []
+        for lo, hi in intervals:
+            if hidden and lo <= hidden[-1][1]:
+                hidden[-1] = (hidden[-1][0], max(hi, hidden[-1][1]))
+            else:
+                hidden.append((lo, hi))
+        split = {Q(0), Q(1)}
+        for lo, hi in hidden:
+            split.update((lo, hi))
+        values = sorted(split)
+        for lo, hi in zip(values, values[1:]):
+            midpoint = (lo + hi) / 2
+            visibility = 'hidden' if any(a < midpoint < b for a, b in hidden) else 'visible'
+            first = sketch.uv(frame, add(start, mul(delta, lo)))
+            second = sketch.uv(frame, add(start, mul(delta, hi)))
+            if first == second:
+                continue
+            result.append({'type': 'line', 'start': first, 'end': second, 'visibility': visibility})
+    if not result:
+        raise ModelError('UNSUPPORTED_EXACT_OPERATION',
+                         'Projection produced only point-like edges in the selected view direction.')
+    return result
+
+
 def query(spec,built):
     ident=spec.get('bodyId')
     shape=built['active'].get(ident)
